@@ -76,7 +76,6 @@ describe("limits on the proxy's routes", () => {
     enableRemoteEval: true,
     enableStickyBucketing: false,
     enableRemoteSavedGroups: false,
-    proxyAllRequests: false,
   };
   const servers: http.Server[] = [];
   const env = { ...process.env };
