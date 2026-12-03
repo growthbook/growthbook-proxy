@@ -140,6 +140,7 @@ export default async () => {
       ),
       loaderOnly: envBool(process.env.REMOTE_SAVED_GROUPS_LOADER_ONLY),
       storeId: process.env.REMOTE_SAVED_GROUPS_STORE_ID,
+      environment: process.env.REMOTE_SAVED_GROUPS_ENVIRONMENT || undefined,
     },
   };
 
