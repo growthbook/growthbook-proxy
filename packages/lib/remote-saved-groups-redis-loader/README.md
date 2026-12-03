@@ -33,8 +33,17 @@ npx remote-saved-groups-redis-loader
 - `REMOTE_SAVED_GROUPS_USE_CLUSTER` and `REMOTE_SAVED_GROUPS_CLUSTER_ROOT_NODES_JSON`: for Redis Cluster
 - `REMOTE_SAVED_GROUPS_CLUSTER_OPTIONS_JSON`: ioredis ClusterOptions for Redis Cluster, such as `redisOptions` with TLS settings and credentials
 - `REMOTE_SAVED_GROUPS_POLL_INTERVAL_MS`: how often to check for new files (default: 5 minutes)
+- `REMOTE_SAVED_GROUPS_ENVIRONMENT` (or `--environment`): the GrowthBook environment ID this Redis serves, such as `staging`. See [Environments](#environments)
 
 Several loaders can share a Redis. They take turns loading each group.
+
+## Environments
+
+A Remote Saved Group has a default file, and each environment can use its own file or no IDs instead. Set the environment a Redis serves, and the loader loads that environment's file for each group, or the default when it has none. Without it, the loader loads the default file of every group.
+
+Redis holds one version of each group, so each Redis serves one environment. Use a different Redis and store ID for each environment that has its own files.
+
+With GrowthBook versions that don't support environment files, the loader loads the default file and leaves the environment out of its load reports.
 
 ## Using it in your own service
 
@@ -50,6 +59,7 @@ const loader = createLoader({
   apiKey: "secret_...",
   redis,
   storeId: "redis-us-east",
+  environment: "production",
 });
 
 loader.start();

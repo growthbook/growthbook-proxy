@@ -37,6 +37,12 @@ export type LoaderOptions = {
    * Cluster) use the same ID, and each Redis gets a different one.
    */
   storeId: string;
+  /**
+   * The environment ID the data store serves, such as `staging`. Groups load
+   * the environment's own upload when it has one, otherwise their default.
+   * Without it, every group loads its default upload.
+   */
+  environment?: string;
   /** How often to check for new uploads. Defaults to 5 minutes. */
   pollIntervalMs?: number;
   logger?: LoaderLogger;
@@ -110,10 +116,11 @@ export class RemoteGroupsLoader {
     apiKey,
     redis,
     storeId,
+    environment,
     pollIntervalMs = DEFAULT_POLL_INTERVAL_MS,
     logger = consoleLogger,
   }: LoaderOptions) {
-    this.api = new GrowthBookApi(apiHost, apiKey);
+    this.api = new GrowthBookApi(apiHost, apiKey, environment);
     const problem = getStoreIdProblem(storeId);
     if (problem) throw new Error(`Invalid store ID: ${problem}`);
     this.storeId = storeId;

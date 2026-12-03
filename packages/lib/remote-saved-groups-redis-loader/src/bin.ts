@@ -18,6 +18,15 @@ if (storeIdProblem) {
   process.exit(1);
 }
 
+// --environment wins over REMOTE_SAVED_GROUPS_ENVIRONMENT
+const environmentArg = process.argv.find((a) => a.startsWith("--environment"));
+const environment =
+  (environmentArg?.includes("=")
+    ? environmentArg.slice(environmentArg.indexOf("=") + 1)
+    : environmentArg
+      ? process.argv[process.argv.indexOf(environmentArg) + 1]
+      : env.REMOTE_SAVED_GROUPS_ENVIRONMENT) || undefined;
+
 const redisSettings = {
   connectionUrl: env.REMOTE_SAVED_GROUPS_CONNECTION_URL,
   useCluster: ["true", "1"].includes(
@@ -41,6 +50,7 @@ const loader = createLoader({
   apiKey,
   redis,
   storeId,
+  environment,
   pollIntervalMs: env.REMOTE_SAVED_GROUPS_POLL_INTERVAL_MS
     ? parseInt(env.REMOTE_SAVED_GROUPS_POLL_INTERVAL_MS)
     : undefined,

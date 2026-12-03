@@ -5,7 +5,10 @@ import https from "https";
 export type RemoteGroup = {
   id: string;
   attributeKey: string;
-  /** The upload whose IDs the group uses, or null if it has none. */
+  /**
+   * The upload this loader loads: its environment's own upload, otherwise the
+   * group's default. Null when there are no IDs to load.
+   */
   currentUpload: {
     version: number;
     /** Whether the group's attribute is a number. */
@@ -29,11 +32,18 @@ export class ApiError extends Error {
   }
 }
 
+type ApiUpload = { version: number; numeric?: boolean };
+
 type ApiSavedGroup = {
   id: string;
   type: string;
   attributeKey?: string;
-  currentUpload?: { version: number; numeric?: boolean } | null;
+  currentUpload?: ApiUpload | null;
+  // Older GrowthBook versions don't send it
+  environmentOverrides?: Record<
+    string,
+    { uploadVersion: number | null; upload?: ApiUpload | null }
+  >;
 };
 
 type ApiSavedGroupPage = {
@@ -53,10 +63,19 @@ const DOWNLOAD_IDLE_TIMEOUT_MS = 60 * 1000;
 export class GrowthBookApi {
   private readonly apiHost: string;
   private readonly apiKey: string;
+  private readonly environment: string | undefined;
+  // Whether GrowthBook sends environment overrides, and so accepts the
+  // environment in load reports. Older versions reject unknown fields.
+  private environmentsSupported = false;
 
-  constructor(apiHost: string, apiKey: string) {
+  /**
+   * @param environment The environment the loader's data store serves. Groups
+   * use its own upload when it has one.
+   */
+  constructor(apiHost: string, apiKey: string, environment?: string) {
     this.apiHost = apiHost.replace(/\/*$/, "");
     this.apiKey = apiKey;
+    this.environment = environment || undefined;
   }
 
   async listRemoteGroups(): Promise<RemoteGroup[]> {
@@ -68,7 +87,7 @@ export class GrowthBookApi {
       );
       const page = (await res.json()) as ApiSavedGroupPage;
       for (const g of page.savedGroups) {
-        const group = toRemoteGroup(g);
+        const group = this.toRemoteGroup(g);
         if (group) groups.push(group);
       }
       if (!page.hasMore || page.nextOffset === null) return groups;
@@ -83,7 +102,7 @@ export class GrowthBookApi {
         `/api/v1/saved-groups/${encodeURIComponent(id)}`,
       );
       const body = (await res.json()) as { savedGroup: ApiSavedGroup };
-      return toRemoteGroup(body.savedGroup);
+      return this.toRemoteGroup(body.savedGroup);
     } catch (e) {
       if (e instanceof ApiError && e.status === 404) return null;
       throw e;
@@ -131,6 +150,8 @@ export class GrowthBookApi {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         storeId,
+        ...(this.environment &&
+          this.environmentsSupported && { environment: this.environment }),
         status:
           status.type === "failed"
             ? { ...status, error: status.error.slice(0, MAX_ERROR_LENGTH) }
@@ -162,20 +183,23 @@ export class GrowthBookApi {
   private headers() {
     return { Authorization: `Bearer ${this.apiKey}` };
   }
-}
 
-function toRemoteGroup(g: ApiSavedGroup): RemoteGroup | null {
-  if (g.type !== "remote" || !g.attributeKey) return null;
-  return {
-    id: g.id,
-    attributeKey: g.attributeKey,
-    currentUpload: g.currentUpload
-      ? {
-          version: g.currentUpload.version,
-          numeric: g.currentUpload.numeric === true,
-        }
-      : null,
-  };
+  private toRemoteGroup(g: ApiSavedGroup): RemoteGroup | null {
+    if (g.type !== "remote" || !g.attributeKey) return null;
+    if (g.environmentOverrides) this.environmentsSupported = true;
+    const override = this.environment
+      ? g.environmentOverrides?.[this.environment]
+      : undefined;
+    // An override with no upload loads no IDs
+    const upload = override ? override.upload : g.currentUpload;
+    return {
+      id: g.id,
+      attributeKey: g.attributeKey,
+      currentUpload: upload
+        ? { version: upload.version, numeric: upload.numeric === true }
+        : null,
+    };
+  }
 }
 
 // The idle timeout covers the whole download: connecting, waiting for the

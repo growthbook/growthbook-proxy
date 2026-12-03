@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Loads each environment's own file: set `REMOTE_SAVED_GROUPS_ENVIRONMENT` (or `--environment`, or the `environment` option) to the environment the Redis serves. Load reports include the environment when GrowthBook supports it
+
 ## **0.2.0** - Nov 24, 2026
 
 - Undoes a load that fails, such as when Redis runs out of memory, and waits before retrying a version that ran out of memory (#151)
