@@ -1,5 +1,5 @@
 # Build the GrowthBook Proxy app
-FROM node:22-slim
+FROM node:26-slim
 WORKDIR /usr/local/src/app
 
 RUN apt-get update && apt-get -y upgrade
@@ -8,7 +8,8 @@ RUN apt-get install -y ca-certificates && \
   apt-get clean && \
   rm -rf /var/lib/apt/lists/*
 
-RUN corepack enable && corepack prepare pnpm@10.33.0 --activate
+# Node 25+ no longer bundles corepack
+RUN npm install -g pnpm@10.33.0
 
 # Copy over minimum files to install dependencies
 COPY package.json ./package.json
@@ -30,7 +31,7 @@ RUN \
 # package manager, non-root uid 1000. ca-certificates ship in the base, so the
 # stock apt-upgrade + ca-certificates install is gone. Building from source
 # requires `docker login dhi.io` (free DHI Community tier); pulling needs no login.
-FROM dhi.io/node:22-debian12
+FROM dhi.io/node:26-debian13
 WORKDIR /app
 
 
