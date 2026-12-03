@@ -1,6 +1,7 @@
 import https from "https";
 import { Context } from "../../types";
 import logger from "../logger";
+import { recordRefresh } from "../refreshMetrics";
 import { getApiHostFromEnv, getConnectionsFromEnv } from "./helper";
 
 const ConnectionFields: Set<string> = new Set([
@@ -145,6 +146,7 @@ export class Registrar {
             "connection polling error",
           );
           this.status = "disconnected";
+          recordRefresh("sdk_connections", false);
           return;
         }
         data = await resp.json();
@@ -154,6 +156,8 @@ export class Registrar {
           "connection polling error: API server unreachable",
         );
         this.status = "disconnected";
+        recordRefresh("sdk_connections", false);
+        return;
       }
 
       if (!data?.connections) {
@@ -162,6 +166,7 @@ export class Registrar {
           "connection polling error: no data",
         );
         this.status = "disconnected";
+        recordRefresh("sdk_connections", false);
         return;
       }
       if (Object.keys(data.connections).length === 0) {
@@ -170,6 +175,7 @@ export class Registrar {
           "connection polling: no connections found",
         );
         this.status = "unknown";
+        recordRefresh("sdk_connections", true);
         return;
       }
 
@@ -217,6 +223,7 @@ export class Registrar {
       );
     }
     this.status = "connected";
+    recordRefresh("sdk_connections", true);
   }
 }
 

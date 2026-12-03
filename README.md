@@ -261,6 +261,26 @@ To enable, you must change the Docker CMD from the default `pnpm start` to `pnpm
 
 The standard [OTEL\_\* Environment Variables](https://opentelemetry.io/docs/concepts/sdk-configuration/) are supported, such as `OTEL_SERVICE_NAME` and `OTEL_EXPORTER_OTLP_ENDPOINT`.
 
+### Prometheus metrics
+
+The proxy always serves Prometheus text at `GET /metrics`. Use it to alert when SDK connection-list polling or feature-cache refresh has been failing, without scraping logs.
+
+| Metric                                                    | Type    | Labels           | Meaning                                                                                                                                                     |
+| --------------------------------------------------------- | ------- | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `growthbook_proxy_refresh_total`                          | counter | `kind`, `result` | Refresh attempts. `kind` is `sdk_connections` (polling `/api/v1/sdk-connections`) or `feature_cache` (payload refresh). `result` is `success` or `failure`. |
+| `growthbook_proxy_refresh_last_success_timestamp_seconds` | gauge   | `kind`           | Unix time of the last success. `0` if that kind has never succeeded.                                                                                        |
+| `growthbook_proxy_refresh_seconds_since_success`          | gauge   | `kind`           | Seconds since the last success. `-1` if that kind has never succeeded.                                                                                      |
+
+Example alert: feature cache has been stale for 10 minutes:
+
+```promql
+growthbook_proxy_refresh_seconds_since_success{kind="feature_cache"} > 600
+or
+growthbook_proxy_refresh_seconds_since_success{kind="feature_cache"} == -1
+```
+
+Rate-limited connection polling shows up as `result="failure"` on `kind="sdk_connections"`.
+
 ### Other common configuration options
 
 **Streaming**
