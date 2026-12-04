@@ -134,10 +134,16 @@ class FakeRedis implements LoaderRedis {
   }
 }
 
+type Upload = { version: number; numeric?: boolean };
+
 type Group = {
   id: string;
   attributeKey: string;
-  currentUpload: { version: number; numeric?: boolean } | null;
+  currentUpload: Upload | null;
+  environmentOverrides?: Record<
+    string,
+    { uploadVersion: number | null; upload: Upload | null }
+  >;
 };
 
 /** Fakes GrowthBook's API: the group list, file redirects and load reports. */
@@ -148,7 +154,10 @@ async function mockApi(
   // What the list returns, when it's older than each group's own endpoint
   listed: Group[] = groups,
 ) {
-  const reports: { url: string; body: { status: { type: string } } }[] = [];
+  const reports: {
+    url: string;
+    body: { status: { type: string }; environment?: string };
+  }[] = [];
   const fileRequests: { url: string; auth: string | undefined }[] = [];
   server = http.createServer((req, res) => {
     const url = req.url ?? "";
@@ -207,12 +216,13 @@ let apiHost = "";
 
 const quietLogger = { info: jest.fn(), warn: jest.fn(), error: jest.fn() };
 
-function setup(redis = new FakeRedis()) {
+function setup(redis = new FakeRedis(), environment?: string) {
   const loader = createLoader({
     apiHost,
     apiKey: "secret_abc",
     redis,
     storeId: "redis-test",
+    environment,
     logger: quietLogger,
   });
   return { redis, loader };
@@ -235,6 +245,111 @@ afterEach(async () => {
   const running = server;
   if (running) await new Promise((resolve) => running.close(resolve));
   server = undefined;
+});
+
+describe("environments", () => {
+  const files = { "grp_1/1": "id\na\nb\n", "grp_1/2": "id\nc\n" };
+  const withOverrides = (
+    overrides: NonNullable<Group["environmentOverrides"]>,
+  ): Group[] => [
+    {
+      id: "grp_1",
+      attributeKey: "id",
+      currentUpload: { version: 1 },
+      environmentOverrides: overrides,
+    },
+  ];
+
+  it("loads the environment's own upload and reports the environment", async () => {
+    const { reports } = await mockApi(
+      withOverrides({
+        staging: { uploadVersion: 2, upload: { version: 2 } },
+      }),
+      files,
+    );
+    const { redis, loader } = setup(new FakeRedis(), "staging");
+    await loader.poll();
+
+    expect(redis.members("gb:group:{grp_1}:2")).toEqual(["c"]);
+    expect(await redis.hgetall("gb:groups")).toEqual({ grp_1: "2" });
+    expect(reports.map((r) => [r.url, r.body.environment])).toEqual([
+      ["/api/v1/saved-groups/grp_1/uploads/2/loads", "staging"],
+      ["/api/v1/saved-groups/grp_1/uploads/2/loads", "staging"],
+    ]);
+  });
+
+  it("loads the default upload for an environment without an override", async () => {
+    const { reports } = await mockApi(
+      withOverrides({
+        staging: { uploadVersion: 2, upload: { version: 2 } },
+      }),
+      files,
+    );
+    const { redis, loader } = setup(new FakeRedis(), "production");
+    await loader.poll();
+
+    expect(redis.members("gb:group:{grp_1}:1")).toEqual(["a", "b"]);
+    expect(reports.map((r) => r.body.environment)).toEqual([
+      "production",
+      "production",
+    ]);
+  });
+
+  it("loads no IDs for an environment set to none", async () => {
+    const { reports } = await mockApi(
+      withOverrides({ qa: { uploadVersion: null, upload: null } }),
+      files,
+    );
+    const { redis, loader } = setup(new FakeRedis(), "qa");
+    await loader.poll();
+
+    // Recorded as loaded with no IDs, so lookups know the group was checked
+    expect(await redis.hgetall("gb:groups")).toEqual({ grp_1: "0" });
+    expect(redis.members("gb:member:id:a")).toEqual([]);
+    expect(reports).toEqual([]);
+  });
+
+  it("switches to the default when an environment's override is removed", async () => {
+    const groups = withOverrides({
+      staging: { uploadVersion: 2, upload: { version: 2 } },
+    });
+    await mockApi(groups, files);
+    const { redis, loader } = setup(new FakeRedis(), "staging");
+    await loader.poll();
+    groups[0].environmentOverrides = {};
+    await loader.poll();
+
+    expect(await redis.hgetall("gb:groups")).toEqual({ grp_1: "1" });
+    expect(redis.members("gb:member:id:a")).toEqual(["grp_1"]);
+    expect(redis.members("gb:member:id:c")).toEqual([]);
+  });
+
+  it("loads the default without an environment, as older loaders do", async () => {
+    const { reports } = await mockApi(
+      withOverrides({
+        staging: { uploadVersion: 2, upload: { version: 2 } },
+      }),
+      files,
+    );
+    const { redis, loader } = setup();
+    await loader.poll();
+
+    expect(await redis.hgetall("gb:groups")).toEqual({ grp_1: "1" });
+    expect(reports.every((r) => !("environment" in r.body))).toBe(true);
+  });
+
+  it("loads the default from an older GrowthBook and leaves the environment out of reports", async () => {
+    const { reports } = await mockApi(
+      [{ id: "grp_1", attributeKey: "id", currentUpload: { version: 1 } }],
+      files,
+    );
+    const { redis, loader } = setup(new FakeRedis(), "staging");
+    await loader.poll();
+
+    expect(await redis.hgetall("gb:groups")).toEqual({ grp_1: "1" });
+    expect(reports).toHaveLength(2);
+    expect(reports.every((r) => !("environment" in r.body))).toBe(true);
+  });
 });
 
 describe("RemoteGroupsLoader", () => {
