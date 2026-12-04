@@ -348,7 +348,6 @@ describe("environments", () => {
 
     expect(await redis.hgetall("gb:groups")).toEqual({ grp_1: "1" });
     expect(reports).toHaveLength(2);
-    // Older versions reject fields they don't know
     expect(reports.every((r) => !("environment" in r.body))).toBe(true);
   });
 });

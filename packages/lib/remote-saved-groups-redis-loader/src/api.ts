@@ -39,7 +39,6 @@ type ApiSavedGroup = {
   type: string;
   attributeKey?: string;
   currentUpload?: ApiUpload | null;
-  // Older GrowthBook versions don't send it
   environmentOverrides?: Record<
     string,
     { uploadVersion: number | null; upload?: ApiUpload | null }
@@ -68,10 +67,6 @@ export class GrowthBookApi {
   // environment in load reports. Older versions reject unknown fields.
   private environmentsSupported = false;
 
-  /**
-   * @param environment The environment the loader's data store serves. Groups
-   * use its own upload when it has one.
-   */
   constructor(apiHost: string, apiKey: string, environment?: string) {
     this.apiHost = apiHost.replace(/\/*$/, "");
     this.apiKey = apiKey;
@@ -190,7 +185,6 @@ export class GrowthBookApi {
     const override = this.environment
       ? g.environmentOverrides?.[this.environment]
       : undefined;
-    // An override with no upload loads no IDs
     const upload = override ? override.upload : g.currentUpload;
     return {
       id: g.id,

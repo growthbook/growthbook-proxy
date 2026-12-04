@@ -19,7 +19,6 @@ if (storeIdProblem) {
   process.exit(1);
 }
 
-// --environment wins over REMOTE_SAVED_GROUPS_ENVIRONMENT
 let environmentArg: string | undefined;
 try {
   environmentArg = parseArgs({
