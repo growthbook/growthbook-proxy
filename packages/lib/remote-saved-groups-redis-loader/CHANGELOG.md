@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Loads each environment's own file: set `REMOTE_SAVED_GROUPS_ENVIRONMENT` (or `--environment`, or the `environment` option) to the environment the Redis serves. Load reports include the environment when GrowthBook supports it
+- The command now stops with an error on unknown arguments
 
 ## **0.2.0** - Nov 24, 2026
 
