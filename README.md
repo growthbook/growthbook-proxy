@@ -249,7 +249,7 @@ Although we recommend terminating SSL using your load balancer, you can also con
 - `HTTPS_CERT` - The SSL certificate
 - `HTTPS_KEY` - The SSL key
 
-_Note: HTTP/2 support (via spdy) requires Node.js 22 or earlier. The official Docker image runs Node.js 22._
+_Note: HTTP/2 uses Node.js's built-in `http2` module, and the same port still accepts HTTP/1.1 clients. The official Docker image runs Node.js 26._
 
 If the GrowthBook app your proxy is connecting to is using a self-signed certificate, you can disable certificate verification by setting `NODE_TLS_REJECT_UNAUTHORIZED` to "0".
 

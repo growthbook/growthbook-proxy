@@ -1,5 +1,6 @@
 import express from "express";
 import dotenv from "dotenv";
+import { createHttp2Server } from "./http2";
 import {
   CacheEngine,
   Context,
@@ -175,15 +176,7 @@ export default async () => {
 
   // Start app
   if (USE_HTTP2) {
-    // Lazy-loaded: spdy crashes at import time on Node >= 23
-    const spdy = await import("spdy");
-    server = spdy.createServer(
-      {
-        key: HTTPS_KEY,
-        cert: HTTPS_CERT,
-      },
-      app,
-    );
+    server = createHttp2Server(app, { key: HTTPS_KEY, cert: HTTPS_CERT });
     server.listen(PROXY_PORT, () => {
       console.info(`GrowthBook proxy running over HTTP2, port ${PROXY_PORT}`);
     });
