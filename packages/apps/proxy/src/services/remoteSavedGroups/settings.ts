@@ -26,6 +26,11 @@ export interface RemoteSavedGroupsSettings {
    * Redis. Required when this instance runs the loader.
    */
   storeId?: string;
+  /**
+   * The GrowthBook environment this Redis serves, such as `staging`. The
+   * loader loads each group's upload for it. Unset loads the default uploads.
+   */
+  environment?: string;
 }
 
 /** Whether this instance runs the loader. */
