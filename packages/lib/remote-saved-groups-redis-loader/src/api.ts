@@ -5,10 +5,7 @@ import https from "https";
 export type RemoteGroup = {
   id: string;
   attributeKey: string;
-  /**
-   * The upload this loader loads: its environment's own upload, otherwise the
-   * group's default. Null when there are no IDs to load.
-   */
+  /** The upload whose IDs the group uses, or null if it has none. */
   currentUpload: {
     version: number;
     /** Whether the group's attribute is a number. */
@@ -63,8 +60,6 @@ export class GrowthBookApi {
   private readonly apiHost: string;
   private readonly apiKey: string;
   private readonly environment: string | undefined;
-  // Whether GrowthBook sends environment overrides, and so accepts the
-  // environment in load reports. Older versions reject unknown fields.
   private environmentsSupported = false;
 
   constructor(apiHost: string, apiKey: string, environment?: string) {
