@@ -19,6 +19,7 @@ import { Context, GrowthBookProxy } from "./types";
 import logger, { initializeLogger } from "./services/logger";
 import { initializeStickyBucketService } from "./services/stickyBucket";
 import { healthRouter } from "./controllers/healthController";
+import { metricsRouter } from "./controllers/metricsController";
 import {
   initializeRemoteSavedGroups,
   remoteGroupsLoader,
@@ -73,6 +74,7 @@ export const growthBookProxy = async (
     ctx.remoteSavedGroupsSettings?.loaderOnly
   ) {
     if (ctx.enableHealthCheck) app.use("/healthcheck", healthRouter);
+    app.use("/metrics", metricsRouter);
     return {
       app,
       context: ctx,
@@ -98,6 +100,7 @@ export const growthBookProxy = async (
   // set up handlers
   if (ctx.enableCors) app.use(cors());
   if (ctx.enableHealthCheck) app.use("/healthcheck", healthRouter);
+  app.use("/metrics", metricsRouter);
   if (ctx.enableAdmin) {
     logger.warn({ enableAdmin: ctx.enableAdmin }, "Admin API is enabled");
     app.use("/admin", adminRouter);
