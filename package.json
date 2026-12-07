@@ -51,7 +51,8 @@
       "@grpc/grpc-js@1": "^1.14.5",
       "@opentelemetry/core@2": "^2.10.0",
       "proxy-addr@2": "^2.0.8",
-      "@opentelemetry/propagator-jaeger@2": "^2.9.0"
+      "@opentelemetry/propagator-jaeger@2": "^2.9.0",
+      "lodash@4": ">=4.18.0"
     }
   },
   "devDependencies": {
