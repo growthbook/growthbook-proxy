@@ -4,6 +4,7 @@ import { ApiError, GrowthBookApi, LoadStatus, RemoteGroup } from "./api";
 import {
   GROUP_ATTRIBUTES_KEY,
   GROUPS_KEY,
+  ENVIRONMENT_KEY,
   PENDING_GROUPS_KEY,
   RETRIES_KEY,
   UPDATED_AT_FIELD,
@@ -80,6 +81,9 @@ const EMPTY_VERSION = 0;
 
 // Renews or releases the lock only while this loader still holds it.
 const RENEW_LOCK_SCRIPT = `if redis.call("get", KEYS[1]) == ARGV[1] then return redis.call("pexpire", KEYS[1], ARGV[2]) else return 0 end`;
+// Records the environment unless one is recorded, and returns the recorded one.
+const CLAIM_ENVIRONMENT_SCRIPT = `redis.call("set", KEYS[1], ARGV[1], "NX") return redis.call("get", KEYS[1])`;
+const READ_ENVIRONMENT_SCRIPT = `return redis.call("get", KEYS[1])`;
 const RELEASE_LOCK_SCRIPT = `if redis.call("get", KEYS[1]) == ARGV[1] then return redis.call("del", KEYS[1]) else return 0 end`;
 // Removes a group's attribute and records the change time in one step.
 const REMOVE_ATTRIBUTE_SCRIPT = `redis.call("hdel", KEYS[1], ARGV[1]) return redis.call("hset", KEYS[1], ARGV[2], ARGV[3])`;
@@ -103,6 +107,9 @@ export class RemoteGroupsLoader {
   private readonly pollIntervalMs: number;
   private readonly logger: LoaderLogger;
   private readonly storeId: string;
+  private readonly environment: string | undefined;
+  /** Whether GrowthBook confirmed the environment exists. */
+  private environmentConfirmed = false;
   // Versions this loader found invalid, so they're not downloaded again
   private readonly invalidVersions = new Map<string, number>();
   private warnedReportAccess = false;
@@ -124,6 +131,7 @@ export class RemoteGroupsLoader {
     const problem = getStoreIdProblem(storeId);
     if (problem) throw new Error(`Invalid store ID: ${problem}`);
     this.storeId = storeId;
+    this.environment = environment || undefined;
     this.redis = redis;
     this.pollIntervalMs = pollIntervalMs;
     this.logger = logger;
@@ -148,6 +156,10 @@ export class RemoteGroupsLoader {
 
   /** Brings every group up to date once. */
   async poll(): Promise<void> {
+    if (this.environment && !this.environmentConfirmed) {
+      this.environmentConfirmed = await this.checkEnvironment(this.environment);
+    }
+    await this.guardEnvironment();
     const storeId = this.storeId;
     const groups = await this.api.listRemoteGroups();
     const loaded = await this.getLoadedGroups();
@@ -182,6 +194,58 @@ export class RemoteGroupsLoader {
         await this.clearGroup(id, assertActive);
       }).catch((e) => this.logError(e, id));
     }
+  }
+
+  /**
+   * Throws if this Redis is recorded for another environment. Records this
+   * loader's environment only once GrowthBook confirms it, so a typo isn't
+   * recorded and fixing it doesn't need the key deleted.
+   */
+  private async guardEnvironment() {
+    const mine = this.environment ?? "";
+    const record = !this.environment || this.environmentConfirmed;
+    const recorded = await this.redis.eval(
+      record ? CLAIM_ENVIRONMENT_SCRIPT : READ_ENVIRONMENT_SCRIPT,
+      1,
+      ENVIRONMENT_KEY,
+      mine,
+    );
+    if (recorded === null || String(recorded) === mine) return;
+    const describe = (env: string) =>
+      env ? `environment "${env}"` : "the default files (no environment)";
+    throw new Error(
+      `This Redis is set up for ${describe(String(recorded))}, but this loader is set up for ${describe(mine)}, so it won't load anything. Each environment needs its own Redis. To change the environment of this Redis, update every loader that uses it, then delete its ${ENVIRONMENT_KEY} key.`,
+    );
+  }
+
+  /**
+   * Whether GrowthBook confirms the environment exists. Logs an error when it
+   * doesn't, such as after a typo, or when the check fails; the next poll
+   * checks again, and loading goes on either way.
+   */
+  private async checkEnvironment(environment: string) {
+    try {
+      const environments = await this.api.listEnvironmentIds();
+      if (environments.includes(environment)) return true;
+      this.logger.error(
+        { environment, environments },
+        "GrowthBook has no environment with this ID that this API key can see. If the ID is wrong, groups load their default files until it's fixed. An API key limited to some projects can't see environments that only belong to other projects",
+      );
+    } catch (e) {
+      // GrowthBook versions before environments had a REST API
+      if (e instanceof ApiError && e.status === 404) {
+        this.logger.warn(
+          { environment },
+          "This GrowthBook can't list environments, so the environment isn't checked",
+        );
+        return true;
+      }
+      this.logger.error(
+        { err: e, environment },
+        "Could not check the environment. Trying again on the next poll",
+      );
+    }
+    return false;
   }
 
   private schedule(delayMs: number) {

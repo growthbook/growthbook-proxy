@@ -28,6 +28,15 @@ class FakeRedis implements LoaderRedis {
     key: string,
     ...args: (string | number)[]
   ) {
+    // Recording the environment
+    if (script.includes('"NX"')) {
+      if (!this.strings.has(key)) this.strings.set(key, String(args[0]));
+      return this.strings.get(key);
+    }
+    // Reading the environment
+    if (script.startsWith('return redis.call("get"')) {
+      return this.strings.get(key) ?? null;
+    }
     // Removing a group's attribute and recording the change time
     if (script.includes('"hdel"')) {
       const [field, timeField, time] = args.map(String);
@@ -153,12 +162,16 @@ async function mockApi(
   reportStatus = 200,
   // What the list returns, when it's older than each group's own endpoint
   listed: Group[] = groups,
+  // The environment IDs GrowthBook has, null for a failed request, or
+  // "missing" for a GrowthBook without the endpoint
+  environments: string[] | null | "missing" = ["production", "staging", "qa"],
 ) {
   const reports: {
     url: string;
     body: { status: { type: string }; environment?: string };
   }[] = [];
   const fileRequests: { url: string; auth: string | undefined }[] = [];
+  const env = { ids: environments };
   server = http.createServer((req, res) => {
     const url = req.url ?? "";
     if (url.startsWith("/api/v1/saved-groups?")) {
@@ -168,6 +181,17 @@ async function mockApi(
           savedGroups: listed.map((g) => ({ ...g, type: "remote" })),
           hasMore: false,
           nextOffset: null,
+        }),
+      );
+    }
+    if (url === "/api/v1/environments") {
+      const ids = env.ids;
+      res.writeHead(ids === "missing" ? 404 : ids ? 200 : 500, {
+        "Content-Type": "application/json",
+      });
+      return res.end(
+        JSON.stringify({
+          environments: Array.isArray(ids) ? ids.map((id) => ({ id })) : [],
         }),
       );
     }
@@ -208,7 +232,12 @@ async function mockApi(
   await new Promise<void>((resolve) => server?.listen(0, resolve));
   const { port } = server.address() as AddressInfo;
   apiHost = `http://localhost:${port}`;
-  return { reports, fileRequests };
+  return {
+    reports,
+    fileRequests,
+    // Changes the environments GrowthBook returns, or null to fail
+    setEnvironments: (ids: string[] | null | "missing") => (env.ids = ids),
+  };
 }
 
 let server: http.Server | undefined;
@@ -349,6 +378,198 @@ describe("environments", () => {
     expect(await redis.hgetall("gb:groups")).toEqual({ grp_1: "1" });
     expect(reports).toHaveLength(2);
     expect(reports.every((r) => !("environment" in r.body))).toBe(true);
+  });
+
+  describe("Redis environment", () => {
+    it("records the environment in Redis", async () => {
+      await mockApi(withOverrides({}), files);
+      const { redis, loader } = setup(new FakeRedis(), "staging");
+      await loader.poll();
+
+      expect(await redis.get("gb:environment")).toBe("staging");
+    });
+
+    it("records no environment as an empty value", async () => {
+      await mockApi(withOverrides({}), files);
+      const { redis, loader } = setup();
+      await loader.poll();
+
+      expect(await redis.get("gb:environment")).toBe("");
+    });
+
+    it("refuses to load into a Redis for another environment", async () => {
+      const { reports } = await mockApi(withOverrides({}), files);
+      const redis = new FakeRedis();
+      await redis.set("gb:environment", "production");
+      const { loader } = setup(redis, "staging");
+
+      await expect(loader.poll()).rejects.toThrow(
+        'This Redis is set up for environment "production", but this loader is set up for environment "staging"',
+      );
+      expect(await redis.hgetall("gb:groups")).toEqual({});
+      expect(reports).toEqual([]);
+    });
+
+    it("refuses to load into a Redis for no environment", async () => {
+      const { reports } = await mockApi(withOverrides({}), files);
+      const redis = new FakeRedis();
+      await redis.set("gb:environment", "");
+      const { loader } = setup(redis, "staging");
+
+      await expect(loader.poll()).rejects.toThrow(
+        "This Redis is set up for the default files (no environment)",
+      );
+      expect(await redis.hgetall("gb:groups")).toEqual({});
+      expect(reports).toEqual([]);
+    });
+
+    it("refuses to load without an environment into a Redis for one", async () => {
+      await mockApi(withOverrides({}), files);
+      const redis = new FakeRedis();
+      await redis.set("gb:environment", "staging");
+      const { loader } = setup(redis);
+
+      await expect(loader.poll()).rejects.toThrow(
+        "this loader is set up for the default files (no environment)",
+      );
+    });
+  });
+
+  describe("environment check", () => {
+    const groups = withOverrides({});
+
+    function setupWithLogger(environment?: string, redis = new FakeRedis()) {
+      const logger = { info: jest.fn(), warn: jest.fn(), error: jest.fn() };
+      const loader = createLoader({
+        apiHost,
+        apiKey: "secret_abc",
+        redis,
+        storeId: "redis-test",
+        environment,
+        logger,
+      });
+      return { loader, logger, redis };
+    }
+    const errors = (logger: { error: jest.Mock }) =>
+      logger.error.mock.calls.map(([, msg]) => msg);
+    const UNKNOWN = expect.stringContaining(
+      "GrowthBook has no environment with this ID",
+    );
+    const FAILED =
+      "Could not check the environment. Trying again on the next poll";
+
+    it("records a known environment and checks it once", async () => {
+      await mockApi(groups, files);
+      const { loader, logger, redis } = setupWithLogger("staging");
+      await loader.poll();
+      await loader.poll();
+
+      expect(await redis.get("gb:environment")).toBe("staging");
+      expect(logger.warn).not.toHaveBeenCalled();
+      expect(logger.error).not.toHaveBeenCalled();
+    });
+
+    it("logs an error on each poll for an unknown environment, and still loads", async () => {
+      await mockApi(groups, files);
+      const { loader, logger, redis } = setupWithLogger("prod");
+      await loader.poll();
+      await loader.poll();
+
+      expect(redis.members("gb:group:{grp_1}:1")).toEqual(["a", "b"]);
+      expect(logger.error).toHaveBeenCalledWith(
+        { environment: "prod", environments: ["production", "staging", "qa"] },
+        UNKNOWN,
+      );
+      expect(errors(logger)).toEqual([UNKNOWN, UNKNOWN]);
+    });
+
+    it("doesn't record an unknown environment, so a fixed one can load", async () => {
+      await mockApi(groups, files);
+      const typo = setupWithLogger("prod");
+      await typo.loader.poll();
+      expect(await typo.redis.get("gb:environment")).toBeNull();
+
+      const fixed = setupWithLogger("production", typo.redis);
+      await fixed.loader.poll();
+      expect(await typo.redis.get("gb:environment")).toBe("production");
+    });
+
+    it("refuses to load with an unknown environment into a Redis for another one", async () => {
+      const { reports } = await mockApi(groups, files);
+      const redis = new FakeRedis();
+      await redis.set("gb:environment", "production");
+      const { loader } = setupWithLogger("prod", redis);
+
+      await expect(loader.poll()).rejects.toThrow(
+        'This Redis is set up for environment "production", but this loader is set up for environment "prod"',
+      );
+      expect(await redis.hgetall("gb:groups")).toEqual({});
+      expect(reports).toEqual([]);
+      expect(await redis.get("gb:environment")).toBe("production");
+    });
+
+    it("keeps loading without recording when the check fails, and records once it succeeds", async () => {
+      const { setEnvironments } = await mockApi(
+        groups,
+        files,
+        200,
+        groups,
+        null,
+      );
+      const { loader, logger, redis } = setupWithLogger("staging");
+      await loader.poll();
+
+      expect(redis.members("gb:group:{grp_1}:1")).toEqual(["a", "b"]);
+      expect(await redis.get("gb:environment")).toBeNull();
+      expect(logger.error).toHaveBeenCalledWith(
+        expect.objectContaining({ environment: "staging" }),
+        FAILED,
+      );
+
+      setEnvironments(["staging"]);
+      await loader.poll();
+      await loader.poll();
+      expect(await redis.get("gb:environment")).toBe("staging");
+      expect(errors(logger)).toEqual([FAILED]);
+    });
+
+    it("doesn't record a typo when the first check fails", async () => {
+      const { setEnvironments } = await mockApi(
+        groups,
+        files,
+        200,
+        groups,
+        null,
+      );
+      const { loader, logger, redis } = setupWithLogger("prod");
+      await loader.poll();
+      setEnvironments(["production"]);
+      await loader.poll();
+
+      expect(await redis.get("gb:environment")).toBeNull();
+      expect(errors(logger)).toEqual([FAILED, UNKNOWN]);
+    });
+
+    it("treats the environment as confirmed on a GrowthBook that can't list environments", async () => {
+      const { setEnvironments } = await mockApi(groups, files);
+      setEnvironments("missing");
+      const { loader, logger, redis } = setupWithLogger("staging");
+      await loader.poll();
+      await loader.poll();
+
+      expect(await redis.get("gb:environment")).toBe("staging");
+      expect(logger.warn).toHaveBeenCalledTimes(1);
+      expect(logger.error).not.toHaveBeenCalled();
+    });
+
+    it("doesn't check without an environment", async () => {
+      await mockApi(groups, files, 200, groups, null);
+      const { loader, logger } = setupWithLogger();
+      await loader.poll();
+
+      expect(logger.warn).not.toHaveBeenCalled();
+      expect(logger.error).not.toHaveBeenCalled();
+    });
   });
 });
 

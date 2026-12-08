@@ -95,5 +95,14 @@ export const PENDING_GROUPS_KEY = "gb:groups-pending";
  * wait until the retry time before they load that version again.
  */
 export const RETRIES_KEY = "gb:group-retries";
+/**
+ * The environment this Redis serves, recorded by the first loader that uses
+ * it, once GrowthBook confirms the environment exists. An empty value means
+ * no environment (default uploads). A Redis holds one version of each group,
+ * so loaders for different environments would keep reloading each other's
+ * versions; a loader for another environment refuses to load. To change the
+ * Redis's environment, update every loader that uses it, then delete the key.
+ */
+export const ENVIRONMENT_KEY = "gb:environment";
 export const memberKey = (attributeKey: string, id: string) =>
   `gb:member:${attributeKey}:${id}`;

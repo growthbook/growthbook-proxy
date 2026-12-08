@@ -85,6 +85,13 @@ export class GrowthBookApi {
     }
   }
 
+  /** The IDs of the environments the API key can see. */
+  async listEnvironmentIds(): Promise<string[]> {
+    const res = await this.request("/api/v1/environments");
+    const body = (await res.json()) as { environments: { id: string }[] };
+    return body.environments.map((e) => e.id);
+  }
+
   /** One remote group, or null if it was deleted or is no longer remote. */
   async getRemoteGroup(id: string): Promise<RemoteGroup | null> {
     try {
