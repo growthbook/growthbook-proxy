@@ -45,11 +45,10 @@ describe("SSEChannel with content versions", () => {
     return c;
   };
 
-  it("sends the latest payload to a new client with no Last-Event-ID", () => {
+  it("sends nothing to a new client with no Last-Event-ID", () => {
     const { req, res } = fakeConnection("key");
     channel().subscribe(req, res);
-    expect(written(res)).toContain(`id: ${V2}`);
-    expect(written(res)).toContain('"v2"');
+    expect(written(res)).not.toContain("data:");
   });
 
   it("sends the latest payload to a client with an older version", () => {
@@ -95,11 +94,11 @@ describe("SSEManager seeding from the shared cache", () => {
 
   beforeEach(() => cacheGet.mockReset());
 
-  it("seeds a cold channel so a new client gets the cached payload", async () => {
+  it("seeds a cold channel so a client with an older version gets the cached payload", async () => {
     cacheGet.mockResolvedValue({
       payload: payload("2026-11-24T12:05:00.000Z", "v2"),
     });
-    const { req, res } = fakeConnection("key");
+    const { req, res } = fakeConnection("key", V1);
     await newManager().subscribe(req, res);
     expect(written(res)).toContain(`id: ${V2}`);
     expect(written(res)).toContain('"v2"');
@@ -138,7 +137,7 @@ describe("SSEManager seeding from the shared cache", () => {
     const manager = newManager();
     const first = fakeConnection("key");
     await manager.subscribe(first.req, first.res);
-    const second = fakeConnection("key");
+    const second = fakeConnection("key", V1);
     await manager.subscribe(second.req, second.res);
     expect(cacheGet).toHaveBeenCalledTimes(1);
     expect(written(second.res)).toContain('"v2"');

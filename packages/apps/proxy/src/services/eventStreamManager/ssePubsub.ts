@@ -160,7 +160,8 @@ export class SSEChannel {
       const latest = this.messages[this.messages.length - 1];
       if (
         latest &&
-        (Number.isNaN(lastID) || lastID < latest.id) &&
+        // No ID (NaN) sends nothing: behind a CDN this frame reaches every client sharing the stream
+        lastID < latest.id &&
         this.hasEventMatch(c.events, latest.eventName)
       ) {
         body += latest.output;
