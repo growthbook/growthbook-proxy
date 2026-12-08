@@ -58,6 +58,6 @@ const shutdownSdk = () => {
     .then(() => diag.debug("OpenTelemetry SDK terminated"))
     .catch((error) => diag.error("Error terminating OpenTelemetry SDK", error));
 };
-// pm2 stops the app with SIGINT, so flush on both.
+// Flush on both stop signals, matching the app's own handlers.
 process.on("SIGTERM", shutdownSdk);
 process.on("SIGINT", shutdownSdk);

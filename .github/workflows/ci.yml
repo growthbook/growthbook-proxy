@@ -6,6 +6,7 @@ on:
       - "pnpm-lock.yaml"
       - ".eslint*"
       - ".github/workflows/ci.yml"
+      - ".github/scripts/check-licenses.mjs"
 
 jobs:
   # Linting and type checking
@@ -62,3 +63,6 @@ jobs:
         run: pnpm -r --if-present test
         env:
           CI: true
+
+      - name: Check dependency licenses
+        run: pnpm check-licenses

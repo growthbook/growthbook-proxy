@@ -326,4 +326,6 @@ How changes reach users:
 
 - `SHUTDOWN_DELAY_MS` - On SIGTERM/SIGINT, keep serving for this long while `/healthcheck` returns `503` so load balancers and Kubernetes stop routing traffic to the instance before it closes (default: `0` = close immediately)
 
-The Docker image sets `PM2_KILL_TIMEOUT=30000`, so pm2 waits up to 30s for the drain before force-killing the process; raise it if `SHUTDOWN_DELAY_MS` plus connection close time can exceed that. On Kubernetes, make sure `terminationGracePeriodSeconds` covers the delay too, and use a readiness probe against `/healthcheck` so the `503` takes the pod out of rotation.
+The Docker image runs the proxy as the container's main process, so your orchestrator's stop timeout decides how long the drain can take before the process is force-killed: make sure it covers `SHUTDOWN_DELAY_MS` plus connection close time (`docker stop` waits 10s by default; raise it with `--time` or Compose's `stop_grace_period`, and on Kubernetes with `terminationGracePeriodSeconds`). On Kubernetes, also use a readiness probe against `/healthcheck` so the `503` takes the pod out of rotation.
+
+The image doesn't restart the proxy inside the container if it crashes; the container exits instead, so set a restart policy (e.g. `--restart unless-stopped`, or Kubernetes' default `restartPolicy: Always`).

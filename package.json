@@ -20,6 +20,7 @@
     "build": "pnpm build:deps && pnpm build:apps",
     "build:proxy": "pnpm --filter @growthbook/proxy build",
     "type-check": "pnpm -r type-check",
+    "check-licenses": "node .github/scripts/check-licenses.mjs",
     "start": "pm2-runtime start ecosystem.config.js",
     "start:with-tracing": "TRACING_ENABLED=true pm2-runtime start ecosystem.config.js",
     "dev": "pnpm -r dev",

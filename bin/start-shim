@@ -1,26 +1,16 @@
-#!/usr/local/bin/node
-// yarn/pnpm shim for the shell-less distroless image, which ships neither - keeps `start:with-tracing` CMD overrides working.
+#!/usr/bin/node
+// Stands in for yarn/pnpm (neither ships on the distroless image) and the removed pm2-runtime, so old CMD overrides still boot.
 const path = require("node:path");
 
-const PM2_RUNTIME = "node_modules/pm2/bin/pm2-runtime";
-
-const commands = {
-  start: [PM2_RUNTIME, "start", "dist/index.js"],
-  "start:with-tracing": [
-    PM2_RUNTIME,
-    "start",
-    "dist/index.js",
-    "--node-args=--require ./dist/tracing.js",
-  ],
-};
-
-const cmd = process.argv[2];
-const args = commands[cmd];
-if (!args) {
+// `<pm> start[:with-tracing]`, or the old `pm2-runtime start dist/index.js [--node-args=--require ./dist/tracing.js]`.
+const [cmd, ...rest] = process.argv.slice(2);
+if (cmd !== "start" && cmd !== "start:with-tracing") {
   console.error(`start-shim: "${cmd}" is not supported on this image (only start / start:with-tracing are)`);
   process.exit(1);
 }
 
-// Run pm2-runtime in-process so it's PID 1 and receives container signals; a spawned child never did.
-process.argv = [process.execPath, ...args];
-require(path.resolve(PM2_RUNTIME));
+// Loaded in this process, ahead of the app, so the app is PID 1 and receives container signals directly.
+if (cmd === "start:with-tracing" || rest.some((arg) => arg.includes("dist/tracing.js"))) {
+  require(path.resolve("dist/tracing.js"));
+}
+require(path.resolve("dist/index.js"));
