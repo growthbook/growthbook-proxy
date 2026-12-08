@@ -28,6 +28,8 @@ import { startDraining } from "./controllers/healthController";
   });
   process.on("uncaughtException", (err) => {
     logger.error({ err }, "Uncaught exception: closing HTTP server");
+    // Nonzero so restart policies like `on-failure` bring the container back.
+    process.exitCode = 1;
     onClose(server, proxy);
   });
 })().catch((err) => {
@@ -61,7 +63,7 @@ function onClose(server: any, proxy: GrowthBookProxy, delayMs = 0) {
     ]);
     server.close(() => {
       console.info("HTTP server closed");
-      loaderStopped.finally(() => process.exit(0));
+      loaderStopped.finally(() => process.exit());
     });
     server.closeIdleConnections();
   }, delayMs);

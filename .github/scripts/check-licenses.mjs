@@ -31,12 +31,14 @@ const EXCEPTIONS = {};
 
 // SPDX expressions: OR needs one allowed branch, AND needs all of them.
 function isAllowed(expr) {
-  const clean = expr
-    .trim()
-    .replace(/^\((.*)\)$/s, "$1")
-    .trim();
-  if (/\sOR\s/i.test(clean)) return splitTop(clean, "OR").some(isAllowed);
-  if (/\sAND\s/i.test(clean)) return splitTop(clean, "AND").every(isAllowed);
+  const clean = expr.trim();
+  const anyOf = splitTop(clean, "OR");
+  if (anyOf.length > 1) return anyOf.some(isAllowed);
+  const allOf = splitTop(clean, "AND");
+  if (allOf.length > 1) return allOf.every(isAllowed);
+  // No top-level operator, so outer parentheses can only be a matched pair.
+  if (clean.startsWith("(") && clean.endsWith(")"))
+    return isAllowed(clean.slice(1, -1));
   return ALLOWED.has(clean.replace(/\+$/, ""));
 }
 
@@ -72,7 +74,16 @@ function declaredLicense(pkg) {
 const raw = execFileSync(
   "pnpm",
   // Published packages and the image; the private root only runs repo-local scripts.
-  ["-r", "--filter", "./packages/**", "list", "--prod", "--depth", "Infinity", "--json"],
+  [
+    "-r",
+    "--filter",
+    "./packages/**",
+    "list",
+    "--prod",
+    "--depth",
+    "Infinity",
+    "--json",
+  ],
   { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 },
 );
 
