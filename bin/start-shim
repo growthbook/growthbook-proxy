@@ -11,7 +11,7 @@ if (cmd !== "start" && cmd !== "start:with-tracing") {
 
 const ignored = rest.filter((arg) => arg !== "dist/index.js" && arg !== "--node-args=--require ./dist/tracing.js");
 if (ignored.length) {
-  console.warn(`start-shim: ignoring ${JSON.stringify(ignored)}; pm2 options (cluster mode, node args) no longer apply`);
+  console.warn(`start-shim: ignoring ${JSON.stringify(ignored)}; pm2 options (cluster mode, node args) no longer apply; pass Node flags via NODE_OPTIONS`);
 }
 
 // Loaded in this process, ahead of the app, so the app is PID 1 and receives container signals directly.

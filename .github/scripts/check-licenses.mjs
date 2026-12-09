@@ -73,7 +73,7 @@ function declaredLicense(pkg) {
 
 const raw = execFileSync(
   "pnpm",
-  // Published packages and the image; the private root only runs repo-local scripts.
+  // Published packages and the image; the private root package never ships.
   [
     "-r",
     "--filter",
@@ -106,7 +106,7 @@ function collect(value) {
     installed.push(dir);
   }
   for (const [key, child] of Object.entries(value)) {
-    // Installed alongside a package (here, the root's own deps) but not declared by it, so never shipped.
+    // Reachable from a package (e.g. hoisted) but not declared by it, so never shipped.
     if (key !== "unsavedDependencies") collect(child);
   }
 }
