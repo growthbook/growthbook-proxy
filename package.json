@@ -20,14 +20,12 @@
     "build": "pnpm build:deps && pnpm build:apps",
     "build:proxy": "pnpm --filter @growthbook/proxy build",
     "type-check": "pnpm -r type-check",
-    "start": "pm2-runtime start ecosystem.config.js",
-    "start:with-tracing": "TRACING_ENABLED=true pm2-runtime start ecosystem.config.js",
+    "check-licenses": "node .github/scripts/check-licenses.mjs",
+    "start": "pnpm --filter @growthbook/proxy start",
+    "start:with-tracing": "pnpm --filter @growthbook/proxy start:with-tracing",
     "dev": "pnpm -r dev",
     "dev:proxy": "pnpm --filter @growthbook/proxy --filter @growthbook/proxy-eval dev",
     "dev:edge": "pnpm --filter @growthbook/edge-utils --filter @growthbook/edge-express dev"
-  },
-  "dependencies": {
-    "pm2": "^6.0.14"
   },
   "lint-staged": {
     "./**/*.{json,md,yaml,yml}": [

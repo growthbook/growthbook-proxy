@@ -6,6 +6,7 @@ on:
       - "pnpm-lock.yaml"
       - ".eslint*"
       - ".github/workflows/ci.yml"
+      - ".github/scripts/check-licenses.mjs"
 
 jobs:
   # Linting and type checking
@@ -62,3 +63,7 @@ jobs:
         run: pnpm -r --if-present test
         env:
           CI: true
+
+      - name: Check dependency licenses
+        if: matrix.node-version == '26'
+        run: pnpm check-licenses

@@ -4,6 +4,11 @@ import { GrowthBookProxy, growthBookProxy } from "./app";
 import logger from "./services/logger";
 import { startDraining } from "./controllers/healthController";
 
+// As PID 1 the default signal action is ignored, so exit on stop signals until the drain handlers below take over.
+const exitDuringStartup = () => process.exit(0);
+process.on("SIGTERM", exitDuringStartup);
+process.on("SIGINT", exitDuringStartup);
+
 // Sample implementation for the GrowthBookProxy
 (async () => {
   const { app, server, context } = await init();
@@ -11,7 +16,10 @@ import { startDraining } from "./controllers/healthController";
   // creating and starting the proxy is a one-liner
   const proxy = await growthBookProxy(app, context);
 
-  // pm2 forwards `docker stop` as SIGINT by default, so both signals drain.
+  process.off("SIGTERM", exitDuringStartup);
+  process.off("SIGINT", exitDuringStartup);
+
+  // `docker stop`/Kubernetes send SIGTERM and Ctrl-C sends SIGINT, so both drain.
   process.on("SIGTERM", () => {
     console.info("SIGTERM signal received: closing HTTP server");
     onClose(server, proxy, context.shutdownDelayMs);
@@ -28,6 +36,8 @@ import { startDraining } from "./controllers/healthController";
   });
   process.on("uncaughtException", (err) => {
     logger.error({ err }, "Uncaught exception: closing HTTP server");
+    // Nonzero so restart policies like `on-failure` bring the container back.
+    process.exitCode = 1;
     onClose(server, proxy);
   });
 })().catch((err) => {
@@ -61,7 +71,7 @@ function onClose(server: any, proxy: GrowthBookProxy, delayMs = 0) {
     ]);
     server.close(() => {
       console.info("HTTP server closed");
-      loaderStopped.finally(() => process.exit(0));
+      loaderStopped.finally(() => process.exit());
     });
     server.closeIdleConnections();
   }, delayMs);

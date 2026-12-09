@@ -44,11 +44,8 @@ COPY buildinfo* ./buildinfo
 # yarn/pnpm shim: neither is shipped here, but deploy configs still override the CMD with `<pm> start:with-tracing`.
 COPY --chmod=755 bin/start-shim /usr/local/bin/yarn
 COPY --chmod=755 bin/start-shim /usr/local/bin/pnpm
+# pm2 is gone (AGPL), but deploy configs may pin the old `node node_modules/pm2/bin/pm2-runtime start dist/index.js` CMD.
+COPY --chmod=755 bin/start-shim ./node_modules/pm2/bin/pm2-runtime
 
 EXPOSE 3300
-# pm2 SIGKILLs the app 1600ms after SIGINT by default, cutting off SHUTDOWN_DELAY_MS drains; raise to a typical 30s grace period.
-ENV PM2_KILL_TIMEOUT=30000
-# Launch pm2-runtime via node directly: the .bin shim is a #!/bin/sh script, and
-# pm2's own entry relies on #!/usr/bin/env node — neither can exec here, but pm2
-# itself is plain Node.
-CMD ["node", "node_modules/pm2/bin/pm2-runtime", "start", "dist/index.js"]
+CMD ["node", "dist/index.js"]
