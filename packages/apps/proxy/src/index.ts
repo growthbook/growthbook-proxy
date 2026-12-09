@@ -4,12 +4,20 @@ import { GrowthBookProxy, growthBookProxy } from "./app";
 import logger from "./services/logger";
 import { startDraining } from "./controllers/healthController";
 
+// As PID 1 the default signal action is ignored, so exit on stop signals until the drain handlers below take over.
+const exitDuringStartup = () => process.exit(0);
+process.on("SIGTERM", exitDuringStartup);
+process.on("SIGINT", exitDuringStartup);
+
 // Sample implementation for the GrowthBookProxy
 (async () => {
   const { app, server, context } = await init();
 
   // creating and starting the proxy is a one-liner
   const proxy = await growthBookProxy(app, context);
+
+  process.off("SIGTERM", exitDuringStartup);
+  process.off("SIGINT", exitDuringStartup);
 
   // `docker stop`/Kubernetes send SIGTERM and Ctrl-C sends SIGINT, so both drain.
   process.on("SIGTERM", () => {

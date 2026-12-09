@@ -2,11 +2,16 @@
 // Stands in for yarn/pnpm (neither ships on the distroless image) and the removed pm2-runtime, so old CMD overrides still boot.
 const path = require("node:path");
 
-// `<pm> start[:with-tracing]`, or the old `pm2-runtime start dist/index.js [--node-args=--require ./dist/tracing.js]`.
+// Only argv[2] picks the mode; of later args, only a dist/tracing.js require is honoured (always runs dist/index.js).
 const [cmd, ...rest] = process.argv.slice(2);
 if (cmd !== "start" && cmd !== "start:with-tracing") {
   console.error(`start-shim: "${cmd}" is not supported on this image (only start / start:with-tracing are)`);
   process.exit(1);
+}
+
+const ignored = rest.filter((arg) => arg !== "dist/index.js" && arg !== "--node-args=--require ./dist/tracing.js");
+if (ignored.length) {
+  console.warn(`start-shim: ignoring ${JSON.stringify(ignored)}; pm2 options (cluster mode, node args) no longer apply`);
 }
 
 // Loaded in this process, ahead of the app, so the app is PID 1 and receives container signals directly.

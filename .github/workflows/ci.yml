@@ -65,4 +65,5 @@ jobs:
           CI: true
 
       - name: Check dependency licenses
+        if: matrix.node-version == '26'
         run: pnpm check-licenses
