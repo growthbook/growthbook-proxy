@@ -82,7 +82,9 @@ const EMPTY_VERSION = 0;
 // Renews or releases the lock only while this loader still holds it.
 const RENEW_LOCK_SCRIPT = `if redis.call("get", KEYS[1]) == ARGV[1] then return redis.call("pexpire", KEYS[1], ARGV[2]) else return 0 end`;
 // Records the environment unless one is recorded, and returns the recorded one.
-const CLAIM_ENVIRONMENT_SCRIPT = `redis.call("set", KEYS[1], ARGV[1], "NX") return redis.call("get", KEYS[1])`;
+// An environment also replaces a recorded empty value (no environment), so
+// setting one after upgrading doesn't need the key deleted.
+const CLAIM_ENVIRONMENT_SCRIPT = `local v = redis.call("get", KEYS[1]) if not v or (v == "" and ARGV[1] ~= "") then redis.call("set", KEYS[1], ARGV[1]) return ARGV[1] end return v`;
 const READ_ENVIRONMENT_SCRIPT = `return redis.call("get", KEYS[1])`;
 const RELEASE_LOCK_SCRIPT = `if redis.call("get", KEYS[1]) == ARGV[1] then return redis.call("del", KEYS[1]) else return 0 end`;
 // Removes a group's attribute and records the change time in one step.
@@ -199,7 +201,8 @@ export class RemoteGroupsLoader {
   /**
    * Throws if this Redis is recorded for another environment. Records this
    * loader's environment only once GrowthBook confirms it, so a typo isn't
-   * recorded and fixing it doesn't need the key deleted.
+   * recorded and fixing it doesn't need the key deleted. A confirmed
+   * environment takes over a Redis recorded for no environment.
    */
   private async guardEnvironment() {
     const mine = this.environment ?? "";

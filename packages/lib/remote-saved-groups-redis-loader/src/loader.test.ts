@@ -29,8 +29,11 @@ class FakeRedis implements LoaderRedis {
     ...args: (string | number)[]
   ) {
     // Recording the environment
-    if (script.includes('"NX"')) {
-      if (!this.strings.has(key)) this.strings.set(key, String(args[0]));
+    if (script.startsWith("local v")) {
+      const current = this.strings.get(key);
+      if (current === undefined || (current === "" && args[0] !== "")) {
+        this.strings.set(key, String(args[0]));
+      }
       return this.strings.get(key);
     }
     // Reading the environment
@@ -410,17 +413,14 @@ describe("environments", () => {
       expect(reports).toEqual([]);
     });
 
-    it("refuses to load into a Redis for no environment", async () => {
-      const { reports } = await mockApi(withOverrides({}), files);
+    it("takes over a Redis for no environment", async () => {
+      await mockApi(withOverrides({}), files);
       const redis = new FakeRedis();
       await redis.set("gb:environment", "");
       const { loader } = setup(redis, "staging");
+      await loader.poll();
 
-      await expect(loader.poll()).rejects.toThrow(
-        "This Redis is set up for the default files (no environment)",
-      );
-      expect(await redis.hgetall("gb:groups")).toEqual({});
-      expect(reports).toEqual([]);
+      expect(await redis.get("gb:environment")).toBe("staging");
     });
 
     it("refuses to load without an environment into a Redis for one", async () => {
@@ -506,6 +506,18 @@ describe("environments", () => {
       expect(await redis.hgetall("gb:groups")).toEqual({});
       expect(reports).toEqual([]);
       expect(await redis.get("gb:environment")).toBe("production");
+    });
+
+    it("doesn't take over a Redis for no environment with an unknown environment", async () => {
+      await mockApi(groups, files);
+      const redis = new FakeRedis();
+      await redis.set("gb:environment", "");
+      const { loader } = setupWithLogger("prod", redis);
+
+      await expect(loader.poll()).rejects.toThrow(
+        "This Redis is set up for the default files (no environment)",
+      );
+      expect(await redis.get("gb:environment")).toBe("");
     });
 
     it("keeps loading without recording when the check fails, and records once it succeeds", async () => {
