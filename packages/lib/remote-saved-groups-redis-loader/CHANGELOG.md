@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## **0.3.0** - Dec 9, 2026
 
 - Loads each environment's own file: set `REMOTE_SAVED_GROUPS_ENVIRONMENT` (or `--environment`, or the `environment` option) to the environment the Redis serves. Load reports include the environment when GrowthBook supports it
 - Records the environment a Redis serves in `gb:environment` once GrowthBook confirms it exists (or can't list environments), and refuses to load into a Redis recorded for a different environment. A confirmed environment can take over a Redis recorded with no environment
