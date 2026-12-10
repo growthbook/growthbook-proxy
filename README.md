@@ -31,22 +31,10 @@ The GrowthBook Proxy repository is a mono-repo containing the following packages
 
 **Version 1.7.0**
 
-- The Docker image runs on Node 26 and no longer uses pm2. If the proxy crashes, the container exits instead of restarting inside it, so set a restart policy, and a stop timeout that covers `SHUTDOWN_DELAY_MS` (see **Other common configuration options** below). `PM2_KILL_TIMEOUT` is no longer used
-- `USE_HTTP2` now uses Node's built-in HTTP/2 server, since the previous one crashed on Node 23 and later. The setting is unchanged
-- Remote Saved Groups:
-  - Each Redis can serve one GrowthBook environment with `REMOTE_SAVED_GROUPS_ENVIRONMENT`, so groups load the upload set for that environment. Needs a GrowthBook version with per-environment uploads
-  - A load that fails, such as when Redis runs out of memory, is undone, and partial loads of deleted groups are cleared
-  - `REMOTE_SAVED_GROUPS_CLUSTER_OPTIONS_JSON` passes Cluster options, such as TLS and credentials, to the Redis clients
-- Added `MAX_FEATURES_PAYLOAD_SIZE` (default `16mb`) for payloads pushed from GrowthBook, which were limited to 2 MB. Oversized requests are now logged
-- SSE: with several replicas, a shared cache and `PUBLISH_PAYLOAD_TO_CHANNEL`, a client that reconnects to another replica gets the latest payload if it missed changes
-- Cache misses now always fetch and cache the full payload, even when the client sends `If-None-Match`, so a CDN in front of the proxy no longer keeps the cache empty
-- Fixed memory growth from idle SSE channels and expired memory cache entries
-- Requests to GrowthBook always use the `GrowthBook Proxy` User-Agent
-- Security hardening:
-  - The SDK key is read from the URL path, and a conflicting `x-growthbook-api-key` header gets a 400
-  - Routes reject extra path segments and keys with characters that aren't URL-safe
-  - A push with a missing or malformed signature is rejected before its body is read, and one with a wrong signature before its body is parsed. An older pushed payload doesn't replace a newer cached one
-- Security updates
+- The Docker image runs on Node 26 without pm2. A crash now exits the container, so set a restart policy (see **Other common configuration options** below)
+- Remote Saved Groups can load a different upload per environment with `REMOTE_SAVED_GROUPS_ENVIRONMENT`, and undo loads that fail
+- Added `MAX_FEATURES_PAYLOAD_SIZE` (default `16mb`) for payloads pushed from GrowthBook
+- Fixes for SSE across replicas, caching behind a CDN, and memory growth, plus security hardening and updates
 
 **Version 1.6.0**
 
