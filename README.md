@@ -29,6 +29,13 @@ The GrowthBook Proxy repository is a mono-repo containing the following packages
 
 ### What's new
 
+**Version 1.7.0**
+
+- The Docker image runs on Node 26 without pm2. A crash now exits the container, so set a restart policy (see **Other common configuration options** below)
+- Remote Saved Groups can load a different upload per environment with `REMOTE_SAVED_GROUPS_ENVIRONMENT`, and undo loads that fail
+- Added `MAX_FEATURES_PAYLOAD_SIZE` (default `16mb`) for payloads pushed from GrowthBook
+- Fixes for SSE across replicas, caching behind a CDN, and memory growth, plus security hardening and updates
+
 **Version 1.6.0**
 
 - Added Remote Saved Groups: the Proxy loads large ID lists from GrowthBook into Redis and looks up each user's groups during remote evaluation. Turn it on with `ENABLE_REMOTE_SAVED_GROUPS` (see **Remote Saved Groups** below). Needs GrowthBook 5.2 or later
