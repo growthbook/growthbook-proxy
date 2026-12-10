@@ -101,6 +101,7 @@ export const initializeRemoteSavedGroups = (context: Context) => {
       apiKey: context.secretApiKey,
       redis,
       storeId: settings.storeId ?? "",
+      environment: settings.environment,
       pollIntervalMs: settings.pollIntervalMs,
       logger,
     });
