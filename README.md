@@ -45,7 +45,7 @@ The GrowthBook Proxy repository is a mono-repo containing the following packages
 - Security hardening:
   - The SDK key is read from the URL path, and a conflicting `x-growthbook-api-key` header gets a 400
   - Routes reject extra path segments and keys with characters that aren't URL-safe
-  - Push signatures are checked before the body is read, and an older pushed payload doesn't replace a newer cached one
+  - A push with a missing or malformed signature is rejected before its body is read, and one with a wrong signature before its body is parsed. An older pushed payload doesn't replace a newer cached one
 - Security updates
 
 **Version 1.6.0**
