@@ -7,7 +7,7 @@ on:
         description: 'Git ref (branch, tag, or commit SHA)'
         required: true
       custom_tag:
-        description: 'Custom Docker tag (e.g., feature-branch-name, test-v1). Cannot be latest or start with git- or v.'
+        description: 'Custom Docker tag (e.g., feature-branch-name, test-v1). Cannot be latest or start with git- or v and a digit.'
         required: true
 
 jobs:
@@ -32,8 +32,8 @@ jobs:
             exit 1
           fi
           # deploy-proxy.yml owns the release tags: latest, git-<sha> and the v* git tag.
-          if [[ ! "$CUSTOM_TAG" =~ $tag_pattern || "$CUSTOM_TAG" == latest || "$CUSTOM_TAG" == git-* || "$CUSTOM_TAG" == v* ]]; then
-            echo "::error::custom_tag must start with a lowercase letter, contain only a-z, 0-9, '.', '_' and '-', and cannot be 'latest' or start with 'git-' or 'v'."
+          if [[ ! "$CUSTOM_TAG" =~ $tag_pattern || "$CUSTOM_TAG" == latest || "$CUSTOM_TAG" == git-* || "$CUSTOM_TAG" == v[0-9]* ]]; then
+            echo "::error::custom_tag must start with a lowercase letter, contain only a-z, 0-9, '.', '_' and '-', and cannot be 'latest' or start with 'git-' or 'v' and a digit."
             exit 1
           fi
 
