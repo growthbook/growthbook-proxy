@@ -268,6 +268,8 @@ To enable, you must change the Docker CMD from the default `pnpm start` to `pnpm
 
 The standard [OTEL\_\* Environment Variables](https://opentelemetry.io/docs/concepts/sdk-configuration/) are supported, such as `OTEL_SERVICE_NAME` and `OTEL_EXPORTER_OTLP_ENDPOINT`.
 
+To let Prometheus scrape the proxy's metrics, set `OTEL_METRICS_EXPORTER=prometheus` when starting with tracing. The proxy exposes metrics at `/metrics` on port `9464`. Use `OTEL_EXPORTER_PROMETHEUS_HOST` and `OTEL_EXPORTER_PROMETHEUS_PORT` to set the listener address and port. In Docker, make that port reachable from your Prometheus instance. By default, the proxy continues to push metrics via OTLP.
+
 ### Other common configuration options
 
 **Streaming**
