@@ -14,6 +14,7 @@ jobs:
   docker:
     runs-on: ubuntu-latest
     if: ${{ github.repository == 'growthbook/growthbook-proxy' }}
+    environment: docker-publish
     permissions:
       contents: read
       id-token: write
