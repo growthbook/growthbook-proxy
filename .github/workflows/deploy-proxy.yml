@@ -4,7 +4,7 @@ on:
   # Push to the main branch
   push:
     tags:
-      - "v*"
+      - "v[0-9]*"
 
 jobs:
   # Build and publish the commit to docker

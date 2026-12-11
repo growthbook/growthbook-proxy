@@ -31,7 +31,7 @@ jobs:
             echo "::error::ref must be a branch, tag or commit SHA."
             exit 1
           fi
-          # deploy-proxy.yml owns the release tags: latest, git-<sha> and the v* git tag.
+          # deploy-proxy.yml owns the release tags: latest, git-<sha> and git tags matching v[0-9]*.
           if [[ ! "$CUSTOM_TAG" =~ $tag_pattern || "$CUSTOM_TAG" == latest || "$CUSTOM_TAG" == git-* || "$CUSTOM_TAG" == v[0-9]* ]]; then
             echo "::error::custom_tag must start with a lowercase letter, contain only a-z, 0-9, '.', '_' and '-', and cannot be 'latest' or start with 'git-' or 'v' and a digit."
             exit 1
