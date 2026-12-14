@@ -128,7 +128,6 @@ export async function evaluateFeatures({
       await gb.refreshStickyBuckets();
     }
 
-    // Keep all definitions available for prerequisites.
     for (const key of selectFeatureKeys(gb.getFeatures(), scope)) {
       const featureResult = gb.evalFeature(key);
 
