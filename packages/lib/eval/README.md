@@ -23,9 +23,7 @@ const result = await evaluateFeatures({
 
 Remote evaluation clients send `attributes`, and optionally `forcedVariations`, `forcedFeatures` and `url`. Pass them through. To keep experiment assignments stable, also pass a `stickyBucketService`.
 
-Pass `scope: { featureKeys: ["checkout", "banner"] }` to return only those flags and skip standalone experiments. Prerequisites and experiment tracking still work. An empty scope or key list returns no flags. Omit `scope` to evaluate everything.
-
-A scoped result is partial, not a replacement for a full SDK payload. Cache it separately by scope even when `dateUpdated` is the same.
+To limit remote evaluation to specific features, pass `scope: { featureKeys: ["checkout", "banner"] }`. The evaluator returns only the requested features, preserving prerequisites and experiment tracking. Standalone experiments are skipped.
 
 `example/cloudflare` is a complete Cloudflare Worker that reads the payload from KV.
 
