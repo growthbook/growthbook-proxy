@@ -28,9 +28,11 @@ export type {
   RemoteSavedGroup,
 } from "@growthbook/growthbook";
 
+type EvaluationScope = { featureKeys?: string[] };
+
 export async function evaluateFeatures({
   payload,
-  featureKeys,
+  scope,
   attributes,
   forcedVariations,
   forcedFeatures,
@@ -41,8 +43,8 @@ export async function evaluateFeatures({
   ctx,
 }: {
   payload: FeatureApiResponse | null;
-  /** Evaluate only these features and their prerequisites, not standalone experiments. */
-  featureKeys?: string[];
+  /** Return a partial result for the requested features, without standalone experiments. */
+  scope?: EvaluationScope;
   attributes: Record<string, any>;
   forcedVariations?: Record<string, number>;
   forcedFeatures?: Map<string, any>;
@@ -66,7 +68,7 @@ export async function evaluateFeatures({
   const evaluatedExperiments: AutoExperiment[] = [];
 
   const features = payload?.features;
-  const experiments = featureKeys ? undefined : payload?.experiments;
+  const experiments = scope ? undefined : payload?.experiments;
   const savedGroups = payload?.savedGroups;
   const contextualBandits = payload?.contextualBandits;
   const context: GBContext = { attributes };
@@ -127,7 +129,7 @@ export async function evaluateFeatures({
     }
 
     // Keep all definitions available for prerequisites.
-    for (const key of selectFeatureKeys(gb.getFeatures(), featureKeys)) {
+    for (const key of selectFeatureKeys(gb.getFeatures(), scope)) {
       const featureResult = gb.evalFeature(key);
 
       // Check if we have any deferred tracking calls (including prerequisite experiments)
@@ -223,10 +225,10 @@ export async function evaluateFeatures({
 
 function selectFeatureKeys(
   features: Record<string, FeatureDefinition>,
-  keys?: string[],
+  scope?: EvaluationScope,
 ) {
-  if (!keys) return Object.keys(features);
-  return [...new Set(keys)].filter((key) =>
+  if (!scope) return Object.keys(features);
+  return [...new Set(scope.featureKeys)].filter((key) =>
     Object.prototype.hasOwnProperty.call(features, key),
   );
 }

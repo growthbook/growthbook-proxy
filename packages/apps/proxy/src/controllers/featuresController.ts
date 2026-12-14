@@ -84,7 +84,9 @@ const getFeatures = async (req: Request, res: Response, next: NextFunction) => {
 };
 
 const bodySchema = z.object({
-  featureKeys: z.array(z.string()).max(1000).optional(),
+  scope: z
+    .strictObject({ featureKeys: z.array(z.string()).max(1000).optional() })
+    .optional(),
   attributes: z.record(z.string(), z.any()).optional(),
   forcedVariations: z.record(z.string(), z.number()).optional(),
   forcedFeatures: z.array(z.tuple([z.string(), z.any()])).optional(),
@@ -192,7 +194,7 @@ const getEvaluatedFeatures = async (req: Request, res: Response) => {
 
   payload = await evaluateFeatures({
     payload,
-    featureKeys: parsedBody.data.featureKeys,
+    scope: parsedBody.data.scope,
     attributes,
     forcedVariations,
     forcedFeatures: forcedFeaturesMap,

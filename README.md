@@ -271,7 +271,9 @@ The standard [OTEL\_\* Environment Variables](https://opentelemetry.io/docs/conc
 
 **Remote Evaluation**
 
-To evaluate a subset of flags, include `"featureKeys": ["checkout", "banner"]` in the body of `POST /api/eval/:clientKey`. The Proxy evaluates prerequisites but returns only requested flags and skips standalone experiments. Omit `featureKeys` for the full response.
+To request specific flags, include `"scope": { "featureKeys": ["checkout", "banner"] }` in the body of `POST /api/eval/:clientKey`. The Proxy evaluates prerequisites and preserves experiment tracking, but returns only requested flags and skips standalone experiments. An empty scope returns no flags. Omit `scope` for the full response.
+
+Scoped results are partial. Don't use them to replace a full SDK payload. Include the scope in any result cache key: `dateUpdated` identifies the source version, not which flags were requested.
 
 - `ENABLE_REMOTE_EVAL` - "true" or "1" to enable remote evaluation (default: `true`)
 - `ENABLE_STICKY_BUCKETING` - "true" or "1" to enable sticky bucketing for remote evaluation. Requires a Redis connection (default: `false`)

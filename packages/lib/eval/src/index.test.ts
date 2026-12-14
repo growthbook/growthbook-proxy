@@ -96,7 +96,20 @@ async function evaluate(
   );
 }
 
-describe("featureKeys", () => {
+describe("scope.featureKeys", () => {
+  it("evaluates all features and standalone experiments without a scope", async () => {
+    const result = await evaluateFeatures({
+      payload: {
+        features: { flag: { defaultValue: true } },
+        experiments: [{ key: "other", variations: [{}, {}] }],
+      },
+      attributes: { id: "user" },
+    });
+
+    expect(result.features).toEqual({ flag: { defaultValue: true } });
+    expect(result.experiments).toMatchObject([{ key: "other" }]);
+  });
+
   it("returns only requested features and still evaluates prerequisites", async () => {
     const result = await evaluateFeatures({
       payload: {
@@ -117,7 +130,7 @@ describe("featureKeys", () => {
         experiments: [{ key: "other", variations: [{}, {}] }],
       },
       attributes: { id: "user" },
-      featureKeys: ["child", "missing", "toString"],
+      scope: { featureKeys: ["child", "missing", "toString"] },
     });
 
     expect(result).toEqual({
@@ -126,9 +139,30 @@ describe("featureKeys", () => {
     });
   });
 
-  it("returns no features for an empty list", async () => {
-    expect(await evaluate({}, { featureKeys: [] })).toEqual({});
+  it("preserves experiment tracking and the payload version", async () => {
+    const result = await evaluateFeatures({
+      payload: {
+        dateUpdated: "2026-01-01T00:00:00Z",
+        features: {
+          flag: { rules: [{ key: "test", variations: [true, false] }] },
+        },
+      },
+      attributes: { id: "user" },
+      scope: { featureKeys: ["flag", "flag"] },
+    });
+
+    expect(result.dateUpdated).toBe("2026-01-01T00:00:00Z");
+    expect(result.features?.flag.rules?.[0].tracks).toMatchObject([
+      { experiment: { key: "test" }, result: { featureId: "flag" } },
+    ]);
   });
+
+  it.each([{}, { featureKeys: [] }])(
+    "returns no features for scope %j",
+    async (scope) => {
+      expect(await evaluate({}, { scope })).toEqual({});
+    },
+  );
 });
 
 describe("evaluateFeatures with a saved group resolver", () => {
