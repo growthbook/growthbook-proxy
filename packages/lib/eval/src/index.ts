@@ -30,6 +30,7 @@ export type {
 
 export async function evaluateFeatures({
   payload,
+  featureKeys,
   attributes,
   forcedVariations,
   forcedFeatures,
@@ -40,6 +41,8 @@ export async function evaluateFeatures({
   ctx,
 }: {
   payload: FeatureApiResponse | null;
+  /** Evaluate only these features and their prerequisites, not standalone experiments. */
+  featureKeys?: string[];
   attributes: Record<string, any>;
   forcedVariations?: Record<string, number>;
   forcedFeatures?: Map<string, any>;
@@ -63,7 +66,7 @@ export async function evaluateFeatures({
   const evaluatedExperiments: AutoExperiment[] = [];
 
   const features = payload?.features;
-  const experiments = payload?.experiments;
+  const experiments = featureKeys ? undefined : payload?.experiments;
   const savedGroups = payload?.savedGroups;
   const contextualBandits = payload?.contextualBandits;
   const context: GBContext = { attributes };
@@ -123,8 +126,8 @@ export async function evaluateFeatures({
       await gb.refreshStickyBuckets();
     }
 
-    const gbFeatures = gb.getFeatures();
-    for (const key in gbFeatures) {
+    // Keep all definitions available for prerequisites.
+    for (const key of selectFeatureKeys(gb.getFeatures(), featureKeys)) {
       const featureResult = gb.evalFeature(key);
 
       // Check if we have any deferred tracking calls (including prerequisite experiments)
@@ -216,6 +219,16 @@ export async function evaluateFeatures({
   }
 
   return evaluatedPayload;
+}
+
+function selectFeatureKeys(
+  features: Record<string, FeatureDefinition>,
+  keys?: string[],
+) {
+  if (!keys) return Object.keys(features);
+  return [...new Set(keys)].filter((key) =>
+    Object.prototype.hasOwnProperty.call(features, key),
+  );
 }
 
 function scrubExperiment(experiment: any, allowedVariation: number) {

@@ -96,6 +96,41 @@ async function evaluate(
   );
 }
 
+describe("featureKeys", () => {
+  it("returns only requested features and still evaluates prerequisites", async () => {
+    const result = await evaluateFeatures({
+      payload: {
+        features: {
+          parent: { defaultValue: true },
+          child: {
+            defaultValue: false,
+            rules: [
+              {
+                parentConditions: [
+                  { id: "parent", condition: { value: true } },
+                ],
+                force: true,
+              },
+            ],
+          },
+        },
+        experiments: [{ key: "other", variations: [{}, {}] }],
+      },
+      attributes: { id: "user" },
+      featureKeys: ["child", "missing", "toString"],
+    });
+
+    expect(result).toEqual({
+      features: { child: { defaultValue: true } },
+      experiments: [],
+    });
+  });
+
+  it("returns no features for an empty list", async () => {
+    expect(await evaluate({}, { featureKeys: [] })).toEqual({});
+  });
+});
+
 describe("evaluateFeatures with a saved group resolver", () => {
   it("uses the resolver's groups", async () => {
     expect(

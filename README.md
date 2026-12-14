@@ -271,6 +271,8 @@ The standard [OTEL\_\* Environment Variables](https://opentelemetry.io/docs/conc
 
 **Remote Evaluation**
 
+To evaluate a subset of flags, include `"featureKeys": ["checkout", "banner"]` in the body of `POST /api/eval/:clientKey`. The Proxy evaluates prerequisites but returns only requested flags and skips standalone experiments. Omit `featureKeys` for the full response.
+
 - `ENABLE_REMOTE_EVAL` - "true" or "1" to enable remote evaluation (default: `true`)
 - `ENABLE_STICKY_BUCKETING` - "true" or "1" to enable sticky bucketing for remote evaluation. Requires a Redis connection (default: `false`)
   - `STICKY_BUCKET_ENGINE` - One of: `redis`, `none` (only Redis is supported) (default: `none`)

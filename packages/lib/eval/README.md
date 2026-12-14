@@ -23,6 +23,8 @@ const result = await evaluateFeatures({
 
 Remote evaluation clients send `attributes`, and optionally `forcedVariations`, `forcedFeatures` and `url`. Pass them through. To keep experiment assignments stable, also pass a `stickyBucketService`.
 
+Pass `featureKeys: ["checkout", "banner"]` to return only those flags and skip standalone experiments. Prerequisites still work. An empty list returns no flags. Omit `featureKeys` to evaluate everything.
+
 `example/cloudflare` is a complete Cloudflare Worker that reads the payload from KV.
 
 ## What clients see
