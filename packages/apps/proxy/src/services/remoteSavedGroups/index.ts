@@ -37,6 +37,8 @@ export type { RemoteSavedGroupsSettings };
 /** Looks up users' remote saved groups for remote evaluation. */
 export let savedGroupResolver: SavedGroupResolver | null = null;
 export let remoteGroupsLoader: RemoteGroupsLoader | null = null;
+/** Whether remote evaluation answers 500 when a lookup fails. */
+export let failOnLookupError = false;
 /** Tells streaming remote-eval clients when remote group members change. */
 export let remoteGroupUpdateWatcher: RemoteGroupUpdateWatcher | null = null;
 /**
@@ -74,6 +76,7 @@ export const initializeRemoteSavedGroups = (context: Context) => {
     const resolve = redisResolver({ sMembers: (key) => redis.smembers(key) });
     lookupTimeoutMs = settings.timeoutMs ?? 1000;
     savedGroupResolver = (args) => withTimeout(resolve(args), lookupTimeoutMs);
+    failOnLookupError = !!settings.failOnLookupError;
     void warnIfRedisCanEvict(redis, logger);
     const intervalMs = settings.updateCheckIntervalMs ?? 5000;
     if (intervalMs > 0) {
@@ -208,6 +211,7 @@ const prepared = new WeakMap<
  */
 export async function prepareRemoteGroups(
   payload: FeatureApiResponse | null,
+  onLookupError?: (err: unknown) => void,
 ): Promise<FeatureApiResponse | null> {
   if (!payload) return payload;
   const used = getUsedGroups(payload);
@@ -220,6 +224,7 @@ export async function prepareRemoteGroups(
   } catch (err) {
     // Treated as no group loaded, so every remote rule fails closed.
     logger.warn({ err }, "Could not read remote saved group attributes");
+    onLookupError?.(err);
     return blockRulesUsingGroups(payload, ids);
   }
   const cached = prepared.get(payload);

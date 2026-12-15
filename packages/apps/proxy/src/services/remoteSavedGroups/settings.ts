@@ -9,8 +9,13 @@ export interface RemoteSavedGroupsSettings {
   useCluster?: boolean;
   clusterRootNodesJSON?: ClusterNode[];
   clusterOptionsJSON?: ClusterOptions;
-  /** How long a lookup may take before the user is evaluated as in no remote groups. */
+  /** How long a lookup may take before it counts as failed. */
   timeoutMs?: number;
+  /**
+   * Answer remote evaluation with a 500 when a lookup fails or times out,
+   * instead of evaluating the user as in no remote groups.
+   */
+  failOnLookupError?: boolean;
   /** Whether this instance runs the loader. */
   runLoader?: boolean;
   pollIntervalMs?: number;

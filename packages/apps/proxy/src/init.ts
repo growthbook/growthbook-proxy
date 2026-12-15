@@ -132,6 +132,9 @@ export default async () => {
         ? JSON.parse(process.env.REMOTE_SAVED_GROUPS_CLUSTER_OPTIONS_JSON)
         : undefined,
       timeoutMs: parseInt(process.env.REMOTE_SAVED_GROUPS_TIMEOUT_MS ?? "1000"),
+      failOnLookupError: envBool(
+        process.env.REMOTE_SAVED_GROUPS_FAIL_ON_LOOKUP_ERROR,
+      ),
       runLoader: envBool(process.env.REMOTE_SAVED_GROUPS_LOADER, true),
       pollIntervalMs: parseInt(
         process.env.REMOTE_SAVED_GROUPS_POLL_INTERVAL_MS ?? "300000",

@@ -10,6 +10,7 @@ import readThroughCacheMiddleware from "../middleware/cache/readThroughCacheMidd
 import { featuresCache } from "../services/cache";
 import { stickyBucketService } from "../services/stickyBucket";
 import {
+  failOnLookupError,
   prepareRemoteGroups,
   savedGroupResolver,
 } from "../services/remoteSavedGroups";
@@ -205,25 +206,47 @@ const getEvaluatedFeatures = async (req: Request, res: Response) => {
     });
   }
 
-  if (savedGroupResolver) payload = await prepareRemoteGroups(payload);
-  else warnIfRemoteSavedGroupsOff(payload);
+  let lookupFailed = false;
+  if (savedGroupResolver) {
+    payload = await prepareRemoteGroups(payload, () => (lookupFailed = true));
+  } else warnIfRemoteSavedGroupsOff(payload);
+  if (lookupFailed && failOnLookupError) return lookupFailedResponse(res);
 
-  payload = await evaluateFeatures({
-    payload,
-    scope: parsedBody.data.scope,
-    attributes,
-    forcedVariations,
-    forcedFeatures: forcedFeaturesMap,
-    url,
-    stickyBucketService,
-    savedGroupResolver: savedGroupResolver ?? undefined,
-    onSavedGroupResolverError: (err) =>
-      logger.warn({ err }, "Remote saved group lookup failed"),
-    ctx: req.app.locals?.ctx,
-  });
-
+  try {
+    payload = await evaluateFeatures({
+      payload,
+      scope: parsedBody.data.scope,
+      attributes,
+      forcedVariations,
+      forcedFeatures: forcedFeaturesMap,
+      url,
+      stickyBucketService,
+      savedGroupResolver: savedGroupResolver ?? undefined,
+      onSavedGroupResolverError: (err) => {
+        logger.warn({ err }, "Remote saved group lookup failed");
+        // evaluateFeatures resolves groups before evaluating, so this stops it
+        // before it reads or writes sticky bucket assignments.
+        if (failOnLookupError) throw new RemoteSavedGroupLookupError();
+      },
+      ctx: req.app.locals?.ctx,
+    });
+  } catch (e) {
+    if (e instanceof RemoteSavedGroupLookupError) {
+      return lookupFailedResponse(res);
+    }
+    throw e;
+  }
   return res.status(200).json(payload);
 };
+
+class RemoteSavedGroupLookupError extends Error {}
+
+function lookupFailedResponse(res: Response) {
+  return res.status(500).json({
+    status: 500,
+    error: "Remote saved group lookup failed",
+  });
+}
 
 let warnedRemoteSavedGroups = false;
 const checkedPayloads = new WeakSet<object>();
