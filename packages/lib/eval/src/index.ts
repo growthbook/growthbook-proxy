@@ -74,6 +74,7 @@ export async function evaluateFeatures({
   const evaluatedFeatures: Record<string, FeatureDefinition> = {};
   const evaluatedExperiments: AutoExperiment[] = [];
 
+  // TODO: remove this filter if it's ever supported directly in the SDK's reducePayload
   const { featureIds, ...include } = scope?.include ?? {};
   const exclude = scope?.exclude ?? {};
   if (payload && Object.keys({ ...include, ...exclude }).length) {
