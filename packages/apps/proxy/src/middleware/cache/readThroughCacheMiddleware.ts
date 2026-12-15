@@ -38,9 +38,16 @@ const interceptor = (proxyTarget: string) =>
           const responseJson = JSON.parse(response);
           const oldEntry = await featuresCache.get(apiKey);
 
-          featuresCache
+          const written = await featuresCache
             .set(apiKey, responseJson)
             .catch((e) => logger.error({ err: e }, "Unable to set cache"));
+          // the cache already holds a newer payload: serve that one
+          if (written === false) {
+            const current = await featuresCache.get(apiKey);
+            return current?.payload !== undefined
+              ? JSON.stringify(current.payload)
+              : response;
+          }
 
           const remoteEvalEnabled =
             !!registrar.getConnection(apiKey)?.remoteEvalEnabled;

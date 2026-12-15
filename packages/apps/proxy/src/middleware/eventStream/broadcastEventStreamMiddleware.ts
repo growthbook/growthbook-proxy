@@ -23,12 +23,14 @@ export const broadcastEventStreamMiddleware: RequestHandler = async (
     const remoteEvalEnabled =
       !!registrar.getConnection(apiKey)?.remoteEvalEnabled;
 
-    eventStreamManager.publish({
-      apiKey,
-      event: remoteEvalEnabled ? "features-updated" : "features",
-      payload: req.body,
-      oldPayload: oldEntry?.payload,
-    });
+    // published by the route only once the cache write went through
+    res.locals.publishFeatures = () =>
+      eventStreamManager?.publish({
+        apiKey,
+        event: remoteEvalEnabled ? "features-updated" : "features",
+        payload: req.body,
+        oldPayload: oldEntry?.payload,
+      });
   }
   next();
 };

@@ -1,7 +1,7 @@
-import { Collection, Db, MongoClient } from "mongodb";
+import { Collection, Db, Document, Filter, MongoClient } from "mongodb";
 import logger from "../logger";
 import { CacheRefreshStrategy } from "../../types";
-import { MemoryCache } from "./MemoryCache";
+import { MemoryCache, payloadDate } from "./MemoryCache";
 import { CacheEntry, CacheSettings } from "./index";
 
 export class MongoCache {
@@ -148,7 +148,7 @@ export class MongoCache {
     return entry;
   }
 
-  public async set(key: string, payload: unknown) {
+  public async set(key: string, payload: unknown): Promise<boolean> {
     if (!this.collection) {
       throw new Error("No mongo client");
     }
@@ -162,15 +162,45 @@ export class MongoCache {
     };
     const docEntry = { ...entry };
     docEntry.payload = JSON.stringify(docEntry.payload) as string;
-    const doc = { key, entry: docEntry };
-    await this.collection.replaceOne({ key }, doc, {
-      upsert: true,
-    });
+    const dateUpdated = payloadDate(payload);
+    const doc = isNaN(dateUpdated)
+      ? { key, entry: docEntry }
+      : { key, dateUpdated, entry: docEntry };
+    // only replace a doc that is not newer than this payload
+    const notNewer: Filter<Document>[] = [
+      { dateUpdated: { $exists: false } },
+      { dateUpdated: { $lte: dateUpdated } },
+    ];
+    if (this.cacheRefreshStrategy !== "none") {
+      notNewer.push({ "entry.expiresOn": { $lt: new Date() } });
+    }
+    const filter = isNaN(dateUpdated) ? { key } : { key, $or: notNewer };
+    // a newer doc makes the upsert insert a duplicate key; retry once in
+    // case that came from a concurrent first insert
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await this.collection.replaceOne(filter, doc, {
+          upsert: true,
+        });
+        break;
+      } catch (e) {
+        if ((e as { code?: number })?.code !== 11000) throw e;
+        if (attempt > 0) {
+          // still counts as a refresh, so the newer doc isn't refetched at once
+          await this.collection.updateOne(
+            { key, dateUpdated: { $gt: dateUpdated } },
+            { $set: { "entry.staleOn": entry.staleOn } },
+          );
+          return false;
+        }
+      }
+    }
 
     // refresh MemoryCache
     if (this.memoryCacheClient) {
       await this.memoryCacheClient.set(key, entry);
     }
+    return true;
   }
 
   public getClient() {
