@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import {
   GrowthBook,
+  GrowthBookClient,
   Context as GBContext,
   StickyBucketService,
   FeatureDefinition,
@@ -8,6 +9,7 @@ import {
   AutoExperiment,
   FeatureApiResponse,
   SavedGroupResolver,
+  PayloadFilters,
   REMOTE_GROUP_IDS_ATTRIBUTE,
   resolveRemoteGroupIds,
   getRemoteSavedGroups,
@@ -26,10 +28,18 @@ export type {
   StickyAttributeKey,
   SavedGroupResolver,
   RemoteSavedGroup,
+  PayloadFilters,
 } from "@growthbook/growthbook";
+
+// The SDK's `reducePayload` filters, plus `featureIds` until it filters by ID
+export type EvaluationScope = {
+  include?: PayloadFilters & { featureIds?: string[] };
+  exclude?: PayloadFilters;
+};
 
 export async function evaluateFeatures({
   payload,
+  scope,
   attributes,
   forcedVariations,
   forcedFeatures,
@@ -40,6 +50,8 @@ export async function evaluateFeatures({
   ctx,
 }: {
   payload: FeatureApiResponse | null;
+  /** Evaluate and return only what matches. A filter left out doesn't restrict. */
+  scope?: EvaluationScope;
   attributes: Record<string, any>;
   forcedVariations?: Record<string, number>;
   forcedFeatures?: Map<string, any>;
@@ -62,8 +74,17 @@ export async function evaluateFeatures({
   const evaluatedFeatures: Record<string, FeatureDefinition> = {};
   const evaluatedExperiments: AutoExperiment[] = [];
 
+  const { featureIds, ...include } = scope?.include ?? {};
+  const exclude = scope?.exclude ?? {};
+  if (payload && Object.keys({ ...include, ...exclude }).length) {
+    payload = new GrowthBookClient()
+      .initSync({ payload })
+      .reducePayload({ include, exclude });
+  }
+
   const features = payload?.features;
-  const experiments = payload?.experiments;
+  // Standalone experiments have no feature ID to match
+  const experiments = featureIds ? undefined : payload?.experiments;
   const savedGroups = payload?.savedGroups;
   const contextualBandits = payload?.contextualBandits;
   const context: GBContext = { attributes };
@@ -123,8 +144,7 @@ export async function evaluateFeatures({
       await gb.refreshStickyBuckets();
     }
 
-    const gbFeatures = gb.getFeatures();
-    for (const key in gbFeatures) {
+    for (const key of selectFeatureIds(gb.getFeatures(), featureIds)) {
       const featureResult = gb.evalFeature(key);
 
       // Check if we have any deferred tracking calls (including prerequisite experiments)
@@ -216,6 +236,18 @@ export async function evaluateFeatures({
   }
 
   return evaluatedPayload;
+}
+
+// Only the listed features are evaluated and returned. Definitions stay, so
+// their prerequisites still evaluate.
+function selectFeatureIds(
+  features: Record<string, FeatureDefinition>,
+  featureIds?: string[],
+) {
+  if (!featureIds) return Object.keys(features);
+  return [...new Set(featureIds)].filter((id) =>
+    Object.prototype.hasOwnProperty.call(features, id),
+  );
 }
 
 function scrubExperiment(experiment: any, allowedVariation: number) {

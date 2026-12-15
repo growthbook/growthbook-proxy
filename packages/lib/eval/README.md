@@ -23,6 +23,8 @@ const result = await evaluateFeatures({
 
 Remote evaluation clients send `attributes`, and optionally `forcedVariations`, `forcedFeatures` and `url`. Pass them through. To keep experiment assignments stable, also pass a `stickyBucketService`.
 
+To evaluate part of the payload, pass a `scope`, such as `{ include: { tags: ["checkout"] } }` or `{ include: { featureIds: ["checkout", "banner"] } }`. `include` and `exclude` take the filters of the SDK's `reducePayload` (`projects`, `tags`, `customFields`), which need the payload to carry metadata. `include.featureIds` returns only the listed features and skips standalone experiments. Prerequisites and experiment tracking keep working either way.
+
 `example/cloudflare` is a complete Cloudflare Worker that reads the payload from KV.
 
 ## What clients see
