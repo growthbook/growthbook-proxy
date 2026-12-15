@@ -88,7 +88,21 @@ const getFeatures = async (req: Request, res: Response, next: NextFunction) => {
   return res.status(200).json(payload);
 };
 
+const filterValues = z.array(z.string()).max(1000).optional();
+const scopeFilters = z.strictObject({
+  projects: filterValues,
+  tags: filterValues,
+  customFields: z.record(z.string(), z.array(z.unknown()).max(1000)).optional(),
+});
+
 const bodySchema = z.object({
+  scope: z
+    .strictObject({
+      include: scopeFilters.extend({ featureIds: filterValues }).optional(),
+      exclude: scopeFilters.optional(),
+      prerequisites: z.enum(["keep", "filter"]).optional(),
+    })
+    .optional(),
   attributes: z.record(z.string(), z.any()).optional(),
   forcedVariations: z.record(z.string(), z.number()).optional(),
   forcedFeatures: z.array(z.tuple([z.string(), z.any()])).optional(),
@@ -196,6 +210,7 @@ const getEvaluatedFeatures = async (req: Request, res: Response) => {
 
   payload = await evaluateFeatures({
     payload,
+    scope: parsedBody.data.scope,
     attributes,
     forcedVariations,
     forcedFeatures: forcedFeaturesMap,

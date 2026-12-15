@@ -29,6 +29,10 @@ The GrowthBook Proxy repository is a mono-repo containing the following packages
 
 ### What's new
 
+**Version 1.8.0**
+
+- Remote evaluation can return part of a connection's flags. Send a `scope` with `POST /api/eval/:clientKey` to filter by project, tag, custom field or feature ID (see **Remote Evaluation** below)
+
 **Version 1.7.0**
 
 - The Docker image runs on Node 26 without pm2. A crash now exits the container, so set a restart policy (see **Other common configuration options** below)
@@ -286,6 +290,20 @@ The standard [OTEL\_\* Environment Variables](https://opentelemetry.io/docs/conc
   - `STICKY_BUCKET_CLUSTER_ROOT_NODES_JSON` - JSON array of ClusterNode objects (ioredis)
   - `STICKY_BUCKET_CLUSTER_OPTIONS_JSON` - JSON object of ClusterOptions (ioredis)
   - `STICKY_BUCKET_TTL` - Number of seconds before a sticky bucket document expires in Redis. Omit to never expire (default)
+
+To evaluate only part of a connection's flags, add a `scope` to the body of `POST /api/eval/:clientKey`:
+
+```json
+{
+  "attributes": { "id": "user-123" },
+  "scope": { "include": { "tags": ["checkout"] } }
+}
+```
+
+- `include` and `exclude` filter by `projects`, `tags` and `customFields`, which the SDK Connection must include in the payload. `include` also takes `featureIds`.
+- An empty list matches nothing.
+- Prerequisites of matching flags are returned too, unless the scope sets `"prerequisites": "filter"`.
+- Standalone experiments are filtered the same way, and skipped when `featureIds` is set.
 
 **Remote Saved Groups**
 
