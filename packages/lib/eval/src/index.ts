@@ -10,6 +10,7 @@ import {
   FeatureApiResponse,
   SavedGroupResolver,
   PayloadFilters,
+  ReducePayloadOptions,
   REMOTE_GROUP_IDS_ATTRIBUTE,
   resolveRemoteGroupIds,
   getRemoteSavedGroups,
@@ -31,10 +32,15 @@ export type {
   PayloadFilters,
 } from "@growthbook/growthbook";
 
-// The SDK's `reducePayload` filters, plus `featureIds` until it filters by ID
+// The SDK's `reducePayload` options, plus `featureIds` until it filters by ID
 export type EvaluationScope = {
   include?: PayloadFilters & { featureIds?: string[] };
   exclude?: PayloadFilters;
+  /**
+   * "keep" (default) also returns the prerequisites of what matches. "filter"
+   * returns only what matches. Prerequisites are evaluated either way.
+   */
+  prerequisites?: ReducePayloadOptions["prerequisites"];
 };
 
 export async function evaluateFeatures({
@@ -77,19 +83,36 @@ export async function evaluateFeatures({
   // TODO: remove this filter if it's ever supported directly in the SDK's reducePayload
   const { featureIds, ...include } = scope?.include ?? {};
   const exclude = scope?.exclude ?? {};
+  const keepPrerequisites = scope?.prerequisites !== "filter";
+  // The features to return, when that isn't every feature in the payload
+  let ids: string[] | undefined;
   if (payload && Object.keys({ ...include, ...exclude }).length) {
-    payload = new GrowthBookClient()
-      .initSync({ payload })
-      .reducePayload({ include, exclude });
+    const client = new GrowthBookClient().initSync({ payload });
+    // What the filters match on their own
+    if (featureIds || !keepPrerequisites) {
+      ids = Object.keys(
+        client.reducePayload({ include, exclude, prerequisites: "filter" })
+          .features ?? {},
+      );
+    }
+    // Prerequisites stay in the definitions, so the scope never changes a value
+    payload = client.reducePayload({ include, exclude });
   }
 
-  const features = payload?.features;
+  const features = payload?.features ?? {};
+  if (featureIds) {
+    const matched = ids && new Set(ids);
+    ids = [...new Set(featureIds)].filter(
+      (id) => hasOwn(features, id) && (!matched || matched.has(id)),
+    );
+  }
+  if (ids && keepPrerequisites) ids = withPrerequisites(ids, features);
   // Standalone experiments have no feature ID to match
   const experiments = featureIds ? undefined : payload?.experiments;
   const savedGroups = payload?.savedGroups;
   const contextualBandits = payload?.contextualBandits;
   const context: GBContext = { attributes };
-  if (features) {
+  if (payload?.features) {
     context.features = features;
   }
   if (experiments) {
@@ -133,7 +156,7 @@ export async function evaluateFeatures({
     }
   }
 
-  if (features || experiments) {
+  if (payload?.features || experiments) {
     const gb = new GrowthBook(context);
     if (forcedFeatures) {
       gb.setForcedFeatures(forcedFeatures);
@@ -145,7 +168,7 @@ export async function evaluateFeatures({
       await gb.refreshStickyBuckets();
     }
 
-    for (const key of selectFeatureIds(gb.getFeatures(), featureIds)) {
+    for (const key of ids ?? Object.keys(gb.getFeatures())) {
       const featureResult = gb.evalFeature(key);
 
       // Check if we have any deferred tracking calls (including prerequisite experiments)
@@ -239,16 +262,24 @@ export async function evaluateFeatures({
   return evaluatedPayload;
 }
 
-// Only the listed features are evaluated and returned. Definitions stay, so
-// their prerequisites still evaluate.
-function selectFeatureIds(
+const hasOwn = (obj: object, key: string) =>
+  Object.prototype.hasOwnProperty.call(obj, key);
+
+// Adds the features that `ids` need as prerequisites, at any depth
+function withPrerequisites(
+  ids: string[],
   features: Record<string, FeatureDefinition>,
-  featureIds?: string[],
 ) {
-  if (!featureIds) return Object.keys(features);
-  return [...new Set(featureIds)].filter((id) =>
-    Object.prototype.hasOwnProperty.call(features, id),
-  );
+  const all = new Set<string>();
+  const add = (id: string) => {
+    if (all.has(id) || !hasOwn(features, id)) return;
+    all.add(id);
+    features[id].rules?.forEach((rule) =>
+      rule.parentConditions?.forEach((parent) => add(parent.id)),
+    );
+  };
+  ids.forEach(add);
+  return [...all];
 }
 
 function scrubExperiment(experiment: any, allowedVariation: number) {

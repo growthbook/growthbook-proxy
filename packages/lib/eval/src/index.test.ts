@@ -123,29 +123,60 @@ describe("scope", () => {
   );
 
   describe("include.featureIds", () => {
-    it("returns only requested features and still evaluates prerequisites", async () => {
-      const result = await evaluateFeatures({
-        payload: {
-          features: {
-            parent: { defaultValue: true },
-            child: {
-              defaultValue: false,
-              rules: [
-                {
-                  parentConditions: [
-                    { id: "parent", condition: { value: true } },
-                  ],
-                  force: true,
-                },
+    const nested: FeatureApiResponse = {
+      features: {
+        grandparent: { defaultValue: true },
+        parent: {
+          defaultValue: false,
+          rules: [
+            {
+              parentConditions: [
+                { id: "grandparent", condition: { value: true } },
               ],
+              force: true,
             },
-          },
-          experiments: [{ key: "other", variations: [{}, {}] }],
+          ],
         },
+        child: {
+          defaultValue: false,
+          rules: [
+            {
+              parentConditions: [{ id: "parent", condition: { value: true } }],
+              force: true,
+            },
+          ],
+        },
+        other: { defaultValue: true },
+      },
+      experiments: [{ key: "other", variations: [{}, {}] }],
+    };
+    const include = { featureIds: ["child", "missing", "toString"] };
+
+    it("returns the requested features and their prerequisites", async () => {
+      const result = await evaluateFeatures({
+        payload: nested,
         attributes: { id: "user" },
-        scope: { include: { featureIds: ["child", "missing", "toString"] } },
+        scope: { include },
       });
 
+      expect(result).toEqual({
+        features: {
+          child: { defaultValue: true },
+          parent: { defaultValue: true },
+          grandparent: { defaultValue: true },
+        },
+        experiments: [],
+      });
+    });
+
+    it('returns only the requested features with prerequisites: "filter"', async () => {
+      const result = await evaluateFeatures({
+        payload: nested,
+        attributes: { id: "user" },
+        scope: { include, prerequisites: "filter" },
+      });
+
+      // Still `true`, so its prerequisites were evaluated
       expect(result).toEqual({
         features: { child: { defaultValue: true } },
         experiments: [],
@@ -225,6 +256,17 @@ describe("scope", () => {
       expect(result.dateUpdated).toBe("2026-01-01T00:00:00Z");
     });
 
+    it('returns only what matches with prerequisites: "filter"', async () => {
+      const result = await run({
+        include: { tags: ["checkout"] },
+        prerequisites: "filter",
+      });
+
+      // Still "on", so `parent` was evaluated
+      expect(values(result)).toEqual({ checkout: "on" });
+      expect(result.experiments?.map((e) => e.key)).toEqual(["checkout-exp"]);
+    });
+
     it("filters by project", async () => {
       expect(values(await run({ include: { projects: ["prj_web"] } }))).toEqual(
         { banner: "off", everywhere: 1 },
@@ -243,12 +285,17 @@ describe("scope", () => {
     });
 
     it("combines with featureIds", async () => {
-      const result = await run({
-        include: { tags: ["checkout", "web"], featureIds: ["checkout"] },
-      });
+      // `parent` and `untagged` are listed, but don't match the tags
+      const include = {
+        tags: ["checkout", "web"],
+        featureIds: ["checkout", "parent", "untagged"],
+      };
+      const kept = await run({ include });
+      const filtered = await run({ include, prerequisites: "filter" });
 
-      expect(values(result)).toEqual({ checkout: "on" });
-      expect(result.experiments).toEqual([]);
+      expect(values(kept)).toEqual({ checkout: "on", parent: true });
+      expect(values(filtered)).toEqual({ checkout: "on" });
+      expect(kept.experiments).toEqual([]);
     });
 
     it("matches nothing for an empty list or a payload without metadata", async () => {
