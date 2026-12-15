@@ -100,6 +100,7 @@ const bodySchema = z.object({
     .strictObject({
       include: scopeFilters.extend({ featureIds: filterValues }).optional(),
       exclude: scopeFilters.optional(),
+      prerequisites: z.enum(["keep", "filter"]).optional(),
     })
     .optional(),
   attributes: z.record(z.string(), z.any()).optional(),
