@@ -29,6 +29,10 @@ The GrowthBook Proxy repository is a mono-repo containing the following packages
 
 ### What's new
 
+**Version 1.8.0**
+
+- Remote evaluation can return part of a connection's flags. Send a `scope` with `POST /api/eval/:clientKey` to filter by project, tag, custom field or feature ID (see **Remote Evaluation** below)
+
 **Version 1.7.0**
 
 - The Docker image runs on Node 26 without pm2. A crash now exits the container, so set a restart policy (see **Other common configuration options** below)
@@ -277,6 +281,20 @@ The standard [OTEL\_\* Environment Variables](https://opentelemetry.io/docs/conc
 - `EVENT_STREAM_PING_INTERVAL_MS` - The interval between SSE "ping" messages sent to the client (default: `30000` = 30 seconds)
 
 **Remote Evaluation**
+
+To evaluate part of a connection's flags, add a `scope` to the body of `POST /api/eval/:clientKey`:
+
+```json
+{
+  "attributes": { "id": "user-123" },
+  "scope": { "include": { "tags": ["checkout"] } }
+}
+```
+
+- `include` keeps what matches every filter it lists: `projects`, `tags`, `customFields` and `featureIds`. `exclude` removes what matches any of `projects`, `tags` or `customFields`.
+- A filter left out doesn't restrict. An empty list matches nothing.
+- `projects`, `tags` and `customFields` read the metadata in the payload, so the SDK Connection has to include it. Without it they match nothing.
+- Prerequisites of the flags kept are still evaluated. With `featureIds`, only the listed flags are returned, and standalone experiments are skipped. With the other filters, prerequisites are returned too, and standalone experiments are filtered like flags.
 
 - `ENABLE_REMOTE_EVAL` - "true" or "1" to enable remote evaluation (default: `true`)
 - `ENABLE_STICKY_BUCKETING` - "true" or "1" to enable sticky bucketing for remote evaluation. Requires a Redis connection (default: `false`)
