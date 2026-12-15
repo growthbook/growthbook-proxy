@@ -282,21 +282,6 @@ The standard [OTEL\_\* Environment Variables](https://opentelemetry.io/docs/conc
 
 **Remote Evaluation**
 
-To evaluate part of a connection's flags, add a `scope` to the body of `POST /api/eval/:clientKey`:
-
-```json
-{
-  "attributes": { "id": "user-123" },
-  "scope": { "include": { "tags": ["checkout"] } }
-}
-```
-
-- `include` keeps what matches every filter it lists: `projects`, `tags`, `customFields` and `featureIds`. `exclude` removes what matches any of `projects`, `tags` or `customFields`.
-- A filter left out doesn't restrict. An empty list matches nothing.
-- `projects`, `tags` and `customFields` read the metadata in the payload, so the SDK Connection has to include it. Without it they match nothing.
-- The prerequisites of the flags kept are returned too. Add `"prerequisites": "filter"` to the scope to return only the flags that match. They are evaluated either way, so a scope never changes a flag's value.
-- Standalone experiments are filtered like flags, and skipped when `featureIds` is set.
-
 - `ENABLE_REMOTE_EVAL` - "true" or "1" to enable remote evaluation (default: `true`)
 - `ENABLE_STICKY_BUCKETING` - "true" or "1" to enable sticky bucketing for remote evaluation. Requires a Redis connection (default: `false`)
   - `STICKY_BUCKET_ENGINE` - One of: `redis`, `none` (only Redis is supported) (default: `none`)
@@ -305,6 +290,20 @@ To evaluate part of a connection's flags, add a `scope` to the body of `POST /ap
   - `STICKY_BUCKET_CLUSTER_ROOT_NODES_JSON` - JSON array of ClusterNode objects (ioredis)
   - `STICKY_BUCKET_CLUSTER_OPTIONS_JSON` - JSON object of ClusterOptions (ioredis)
   - `STICKY_BUCKET_TTL` - Number of seconds before a sticky bucket document expires in Redis. Omit to never expire (default)
+
+To evaluate only part of a connection's flags, add a `scope` to the body of `POST /api/eval/:clientKey`:
+
+```json
+{
+  "attributes": { "id": "user-123" },
+  "scope": { "include": { "tags": ["checkout"] } }
+}
+```
+
+- `include` and `exclude` filter by `projects`, `tags` and `customFields`, which the SDK Connection must include in the payload. `include` also takes `featureIds`.
+- An empty list matches nothing.
+- Prerequisites of matching flags are returned too, unless the scope sets `"prerequisites": "filter"`.
+- Standalone experiments are filtered the same way, and skipped when `featureIds` is set.
 
 **Remote Saved Groups**
 
