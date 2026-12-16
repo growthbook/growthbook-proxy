@@ -822,7 +822,9 @@ export class RemoteGroupsLoader {
       await this.recordAttribute(id, emptyAttributeKey);
       await this.redis.hset(GROUPS_KEY, id, String(EMPTY_VERSION));
     } else if (loaded || (await this.hasAttribute(id))) {
+      assertActive();
       await this.removeAttribute(id);
+      assertActive();
       await this.redis.hdel(GROUPS_KEY, id);
     }
     // Only once the group no longer lists the removed members as its

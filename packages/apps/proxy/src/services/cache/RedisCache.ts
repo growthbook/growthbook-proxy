@@ -42,7 +42,8 @@ return 1
 export class RedisCache {
   private client: Redis | Cluster | undefined;
   private clientUUID: string = uuidv4();
-  private scriptingUnavailable = false;
+  // a child object, since the cache instance itself is frozen
+  private readonly scripting = { unavailable: false };
 
   private readonly publishPayloadToChannel: boolean;
   private subscriberClient: Redis | Cluster | undefined;
@@ -228,6 +229,11 @@ export class RedisCache {
       entry.staleOn.toISOString(),
     );
     if (!written) {
+      // the local copy may be older than the newer stored entry
+      if (this.memoryCacheClient) {
+        const stored = await this.client.get(key);
+        if (stored) await this.memoryCacheClient.set(key, JSON.parse(stored));
+      }
       return false;
     }
 
@@ -285,7 +291,7 @@ export class RedisCache {
     }
     const ttl =
       this.expiresTTL === "never" ? "" : String(this.expiresTTL / 1000);
-    if (!this.scriptingUnavailable) {
+    if (!this.scripting.unavailable) {
       try {
         const written = await this.client.eval(
           SET_UNLESS_NEWER_SCRIPT,
@@ -301,7 +307,7 @@ export class RedisCache {
         if (!/unknown command|NOPERM/i.test(String((e as Error)?.message))) {
           throw e;
         }
-        this.scriptingUnavailable = true;
+        this.scripting.unavailable = true;
         logger.warn(
           { err: e },
           "RedisCache: scripting unavailable, cache writes are not atomic",

@@ -191,6 +191,16 @@ export class MongoCache {
             { key, dateUpdated: { $gt: dateUpdated } },
             { $set: { "entry.staleOn": entry.staleOn } },
           );
+          // the local copy may be older than the newer stored doc
+          if (this.memoryCacheClient) {
+            const stored = await this.collection.findOne({ key });
+            if (stored?.entry) {
+              await this.memoryCacheClient.set(key, {
+                ...stored.entry,
+                payload: JSON.parse(stored.entry.payload),
+              });
+            }
+          }
           return false;
         }
       }
