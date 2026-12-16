@@ -134,6 +134,18 @@ describe("POST /api/eval/:apiKey with failOnLookupError", () => {
     expectNoStickyBucketAccess();
   });
 
+  test("reads the loaded groups again after a read times out", async () => {
+    // Past the cached group state's 30-second lifetime, so this reads Redis.
+    const now = jest.spyOn(Date, "now").mockReturnValue(Date.now() + 60_000);
+    redis.hgetall.mockReturnValueOnce(new Promise<never>(() => {}));
+    expect((await evaluate("member")).body).toEqual(failed);
+    expect(await evaluate("member")).toMatchObject({
+      status: 200,
+      value: "in",
+    });
+    now.mockRestore();
+  });
+
   test("evaluates members and non-members as before", async () => {
     expect(await evaluate("member")).toMatchObject({
       status: 200,

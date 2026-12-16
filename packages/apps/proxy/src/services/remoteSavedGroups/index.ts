@@ -134,12 +134,15 @@ function getGroupState(): Promise<GroupState> {
   if (!redis) return Promise.resolve({ attributes: {}, updatedAt: null });
   if (!groupState || groupState.expires < Date.now()) {
     // One read, so the attributes and change time always match.
-    const value = redis.hgetall(GROUP_ATTRIBUTES_KEY).then((hash) => {
+    const value = withTimeout(
+      redis.hgetall(GROUP_ATTRIBUTES_KEY),
+      lookupTimeoutMs,
+    ).then((hash) => {
       const { [UPDATED_AT_FIELD]: updatedAt = null, ...attributes } = hash;
       return { attributes, updatedAt };
     });
     groupState = { value, expires: Date.now() + GROUP_STATE_TTL_MS };
-    // A failed read is retried on the next request.
+    // A failed or timed-out read is retried on the next request.
     value.catch(() => (groupState = null));
   }
   return groupState.value;
@@ -151,7 +154,7 @@ function getGroupState(): Promise<GroupState> {
  */
 async function onRemoteGroupsChanged(): Promise<void> {
   groupState = null;
-  await withTimeout(getGroupState(), lookupTimeoutMs);
+  await getGroupState();
   const sse = eventStreamManager;
   if (!sse) return;
   const connections = registrar.getAllConnections();
@@ -220,7 +223,7 @@ export async function prepareRemoteGroups(
 
   let state: GroupState;
   try {
-    state = await withTimeout(getGroupState(), lookupTimeoutMs);
+    state = await getGroupState();
   } catch (err) {
     // Treated as no group loaded, so every remote rule fails closed.
     logger.warn({ err }, "Could not read remote saved group attributes");
