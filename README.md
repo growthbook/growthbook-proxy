@@ -29,6 +29,10 @@ The GrowthBook Proxy repository is a mono-repo containing the following packages
 
 ### What's new
 
+**Version 1.8.1**
+
+- Updated Node.js in the Docker image
+
 **Version 1.8.0**
 
 - Remote evaluation can return part of a connection's flags. Send a `scope` with `POST /api/eval/:clientKey` to filter by project, tag, custom field or feature ID (see **Remote Evaluation** below)
