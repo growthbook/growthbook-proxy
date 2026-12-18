@@ -324,8 +324,8 @@ Settings:
   - `REMOTE_SAVED_GROUPS_USE_CLUSTER` - "true" or "1" to enable Redis cluster mode (default: `false`)
   - `REMOTE_SAVED_GROUPS_CLUSTER_ROOT_NODES_JSON` - JSON array of ClusterNode objects (ioredis). Required with cluster mode
   - `REMOTE_SAVED_GROUPS_CLUSTER_OPTIONS_JSON` - JSON object of ClusterOptions (ioredis), e.g. `redisOptions` with the TLS settings and credentials for the cluster's nodes
-  - `REMOTE_SAVED_GROUPS_TIMEOUT_MS` - How long a user's group lookup may take before it counts as failed, as a whole number of milliseconds from 1 to 2147483647. By default, remote evaluation then treats the user as in no remote groups. That response has no `dateUpdated`, so SDKs accept the next correct one (default: `1000`)
-  - `REMOTE_SAVED_GROUPS_FAIL_ON_LOOKUP_ERROR` - "true" or "1" to answer remote evaluation with a 500 `{"status":500,"error":"Remote saved group lookup failed"}` when a user's group lookup fails or times out, or when the Proxy can't read which groups are loaded. The SDK then decides what to serve, instead of getting "not in group" for every remote group. One failed lookup fails the whole response, including features that don't use remote groups. The JavaScript SDK opens its stream only after a successful response, so a streaming client whose first fetch gets the 500 serves its defaults until a later fetch succeeds (default: `false`)
+  - `REMOTE_SAVED_GROUPS_TIMEOUT_MS` - How long the Proxy waits for a remote group lookup, in whole milliseconds from 1 to 2147483647 (default: `1000`). An unset or blank value uses the default. An invalid value stops the Proxy from starting. Loader-only instances ignore this setting
+  - `REMOTE_SAVED_GROUPS_FAIL_ON_LOOKUP_ERROR` - "true" or "1" to return HTTP 500 with `{"status":500,"error":"Remote saved group lookup failed"}` when a user's group lookup fails or times out, or when the Proxy can't read which groups are loaded (default: `false`)
   - `REMOTE_SAVED_GROUPS_UPDATE_CHECK_INTERVAL_MS` - How often this instance checks Redis for membership changes, to tell streaming (SSE) remote evaluation clients to refetch. `0` turns it off (default: `5000` = 5 seconds)
   - `REMOTE_SAVED_GROUPS_STORE_ID` - Identifies this Redis in GrowthBook's load reports, such as `redis-us-east` (1 to 100 characters). Required when this instance runs the loader. Use one ID per Redis: replicas sharing a Redis (or a Redis Cluster) use the same ID, and each Redis gets a different one
   - `REMOTE_SAVED_GROUPS_ENVIRONMENT` - The GrowthBook environment this Redis serves, such as `staging`. The loader loads each group's upload for that environment. Leave it unset to load the default uploads. Use one environment per Redis: the loader records the environment in the Redis's `gb:environment` key, and a loader set up for a different environment logs an error and loads nothing. A loader with a confirmed environment can take over a Redis recorded with no environment. Otherwise, to change a Redis's environment, update every loader that uses it, then delete that key
@@ -334,6 +334,10 @@ Settings:
   - `REMOTE_SAVED_GROUPS_LOADER_ONLY` - "true" or "1" to only run the loader, with no proxying or evaluation, e.g. next to your Redis for backends and edge apps without a Proxy (default: `false`)
 
 The loader calls GrowthBook's API with `SECRET_API_KEY`. To report load status back to GrowthBook, the key needs permission to publish saved groups.
+
+By default, remote evaluation still returns HTTP 200 if a lookup fails. Rules in GrowthBook-generated payloads that require a remote group result are skipped. If the user's membership lookup fails, the response omits `dateUpdated` so SDKs can accept the next successful result. If the metadata read fails, the Proxy blocks the affected rules and keeps the payload's `dateUpdated`.
+
+When `REMOTE_SAVED_GROUPS_FAIL_ON_LOOKUP_ERROR` is enabled, the 500 covers the entire response. A scoped request can fail even when only features outside the scope use remote groups. A failed initial fetch doesn't start streaming in the JavaScript SDK. If the stream is already open, the SDK doesn't retry a failed fetch triggered by an update event. It keeps its current values until a later fetch succeeds.
 
 How changes reach users:
 

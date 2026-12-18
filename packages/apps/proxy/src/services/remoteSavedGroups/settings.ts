@@ -15,8 +15,7 @@ export interface RemoteSavedGroupsSettings {
    */
   timeoutMs?: number;
   /**
-   * Answer remote evaluation with a 500 when a lookup fails or times out,
-   * instead of evaluating the user as in no remote groups.
+   * Return HTTP 500 when a remote saved group lookup fails or times out.
    */
   failOnLookupError?: boolean;
   /** Whether this instance runs the loader. */

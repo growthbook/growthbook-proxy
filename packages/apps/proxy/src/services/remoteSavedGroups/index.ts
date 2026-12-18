@@ -37,8 +37,6 @@ export type { RemoteSavedGroupsSettings };
 /** Looks up users' remote saved groups for remote evaluation. */
 export let savedGroupResolver: SavedGroupResolver | null = null;
 export let remoteGroupsLoader: RemoteGroupsLoader | null = null;
-/** Whether remote evaluation answers 500 when a lookup fails. */
-export let failOnLookupError = false;
 /** Tells streaming remote-eval clients when remote group members change. */
 export let remoteGroupUpdateWatcher: RemoteGroupUpdateWatcher | null = null;
 /**
@@ -76,7 +74,6 @@ export const initializeRemoteSavedGroups = (context: Context) => {
     const resolve = redisResolver({ sMembers: (key) => redis.smembers(key) });
     lookupTimeoutMs = settings.timeoutMs ?? 1000;
     savedGroupResolver = (args) => withTimeout(resolve(args), lookupTimeoutMs);
-    failOnLookupError = !!settings.failOnLookupError;
     void warnIfRedisCanEvict(redis, logger);
     const intervalMs = settings.updateCheckIntervalMs ?? 5000;
     if (intervalMs > 0) {
@@ -129,20 +126,23 @@ let groupState: {
   expires: number;
 } | null = null;
 
+/**
+ * Reads the group state, or reuses the last read. Callers add their own
+ * timeout. A read that's still pending is shared, so a timeout doesn't start
+ * another read. After the state expires, or a group change clears it, the
+ * next request starts a new read, even if an older one is still pending.
+ */
 function getGroupState(): Promise<GroupState> {
   const redis = remoteSavedGroupsClients.lookups;
   if (!redis) return Promise.resolve({ attributes: {}, updatedAt: null });
   if (!groupState || groupState.expires < Date.now()) {
     // One read, so the attributes and change time always match.
-    const value = withTimeout(
-      redis.hgetall(GROUP_ATTRIBUTES_KEY),
-      lookupTimeoutMs,
-    ).then((hash) => {
+    const value = redis.hgetall(GROUP_ATTRIBUTES_KEY).then((hash) => {
       const { [UPDATED_AT_FIELD]: updatedAt = null, ...attributes } = hash;
       return { attributes, updatedAt };
     });
     groupState = { value, expires: Date.now() + GROUP_STATE_TTL_MS };
-    // A failed or timed-out read is retried on the next request.
+    // A failed read is retried on the next request.
     // Only clear this read, not a newer one that started after it.
     value.catch(() => {
       if (groupState?.value === value) groupState = null;
@@ -157,7 +157,7 @@ function getGroupState(): Promise<GroupState> {
  */
 async function onRemoteGroupsChanged(): Promise<void> {
   groupState = null;
-  await getGroupState();
+  await withTimeout(getGroupState(), lookupTimeoutMs);
   const sse = eventStreamManager;
   if (!sse) return;
   const connections = registrar.getAllConnections();
@@ -226,7 +226,7 @@ export async function prepareRemoteGroups(
 
   let state: GroupState;
   try {
-    state = await getGroupState();
+    state = await withTimeout(getGroupState(), lookupTimeoutMs);
   } catch (err) {
     // Treated as no group loaded, so every remote rule fails closed.
     logger.warn({ err }, "Could not read remote saved group attributes");

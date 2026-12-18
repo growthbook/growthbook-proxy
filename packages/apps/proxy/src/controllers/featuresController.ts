@@ -10,7 +10,6 @@ import readThroughCacheMiddleware from "../middleware/cache/readThroughCacheMidd
 import { featuresCache } from "../services/cache";
 import { stickyBucketService } from "../services/stickyBucket";
 import {
-  failOnLookupError,
   prepareRemoteGroups,
   savedGroupResolver,
 } from "../services/remoteSavedGroups";
@@ -110,7 +109,11 @@ const bodySchema = z.object({
   url: z.string().optional(),
 });
 
-const getEvaluatedFeatures = async (req: Request, res: Response) => {
+const getEvaluatedFeatures = async (
+  req: Request,
+  res: Response,
+  failOnLookupError: boolean,
+) => {
   if (!registrar?.growthbookApiHost) {
     return res.status(400).json({ message: "Missing GrowthBook API host" });
   }
@@ -206,13 +209,15 @@ const getEvaluatedFeatures = async (req: Request, res: Response) => {
     });
   }
 
-  let lookupFailed = false;
-  if (savedGroupResolver) {
-    payload = await prepareRemoteGroups(payload, () => (lookupFailed = true));
-  } else warnIfRemoteSavedGroupsOff(payload);
-  if (lookupFailed && failOnLookupError) return lookupFailedResponse(res);
+  const handleLookupError = () => {
+    if (failOnLookupError) throw new RemoteSavedGroupLookupError();
+  };
 
   try {
+    if (savedGroupResolver) {
+      payload = await prepareRemoteGroups(payload, handleLookupError);
+    } else warnIfRemoteSavedGroupsOff(payload);
+
     payload = await evaluateFeatures({
       payload,
       scope: parsedBody.data.scope,
@@ -226,7 +231,7 @@ const getEvaluatedFeatures = async (req: Request, res: Response) => {
         logger.warn({ err }, "Remote saved group lookup failed");
         // evaluateFeatures resolves groups before evaluating, so this stops it
         // before it reads or writes sticky bucket assignments.
-        if (failOnLookupError) throw new RemoteSavedGroupLookupError();
+        handleLookupError();
       },
       ctx: req.app.locals?.ctx,
     });
@@ -291,6 +296,9 @@ export const featuresRouter = (ctx: Context) => {
 
   // get evaluated features for user, with cache layer for raw feature definitions. Uses a POST to encode attributes
   if (ctx.enableRemoteEval) {
+    const failOnLookupError =
+      ctx.enableRemoteSavedGroups === true &&
+      ctx.remoteSavedGroupsSettings?.failOnLookupError === true;
     router.post(
       "/api/eval/:apiKey",
       apiKeyMiddleware,
@@ -298,7 +306,7 @@ export const featuresRouter = (ctx: Context) => {
         limit: process.env.MAX_PAYLOAD_SIZE ?? MAX_PAYLOAD_SIZE,
       }),
       sseSupportMiddleware,
-      getEvaluatedFeatures,
+      (req, res) => getEvaluatedFeatures(req, res, failOnLookupError),
     );
   }
 

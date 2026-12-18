@@ -22,7 +22,9 @@ jest.mock("@growthbook/remote-saved-groups-redis-loader", () => ({
 }));
 
 const payload = {
+  dateUpdated: "2026-01-01T00:00:00.000Z",
   features: {
+    plain: { defaultValue: "plain" },
     promo: {
       defaultValue: false,
       rules: [
@@ -30,7 +32,6 @@ const payload = {
           key: "promo",
           variations: [false, true],
           hashAttribute: "id",
-          condition: { __gb_remoteGroupIds: { $nin: ["grp_1"] } },
         },
       ],
     },
@@ -38,8 +39,21 @@ const payload = {
       defaultValue: "out",
       rules: [
         {
-          condition: { __gb_remoteGroupIds: { $in: ["grp_1"] } },
+          condition: {
+            __gb_remoteGroupIds: { $in: ["grp_1"], $exists: true },
+          },
           force: "in",
+        },
+      ],
+    },
+    notInGroup: {
+      defaultValue: "default",
+      rules: [
+        {
+          condition: {
+            __gb_remoteGroupIds: { $nin: ["grp_1"], $exists: true },
+          },
+          force: "out",
         },
       ],
     },
@@ -70,8 +84,10 @@ jest.mock("../services/logger", () => ({
 import { initializeRemoteSavedGroups } from "../services/remoteSavedGroups";
 import { featuresRouter } from "./featuresController";
 
-const initialize = (failOnLookupError: boolean) =>
-  initializeRemoteSavedGroups({
+const makeContext = (failOnLookupError?: boolean): Context =>
+  ({
+    enableRemoteEval: true,
+    enableRemoteSavedGroups: true,
     remoteSavedGroupsSettings: {
       engine: "redis",
       connectionUrl: "redis://localhost:6379",
@@ -80,23 +96,29 @@ const initialize = (failOnLookupError: boolean) =>
       updateCheckIntervalMs: 0,
       failOnLookupError,
     },
-  } as Context);
+  }) as Context;
 
 let server: http.Server;
 beforeAll(() => {
   const app = express();
-  app.use("/", featuresRouter({ enableRemoteEval: true } as Context));
+  const defaults = makeContext();
+  initializeRemoteSavedGroups(defaults);
+  app.use("/default", featuresRouter(defaults));
+
+  const failOnError = makeContext(true);
+  initializeRemoteSavedGroups(failOnError);
+  app.use("/", featuresRouter(failOnError));
   server = http.createServer(app).listen(0);
 });
 afterAll(() => server.close());
 
-const evaluate = async (id: string) => {
+const evaluate = async (id: string, scope?: object, path = "") => {
   const res = await fetch(
-    `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/eval/sdk-a`,
+    `http://127.0.0.1:${(server.address() as AddressInfo).port}${path}/api/eval/sdk-a`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ attributes: { id } }),
+      body: JSON.stringify({ attributes: { id }, scope }),
     },
   );
   const body = await res.json();
@@ -113,10 +135,16 @@ const expectNoStickyBucketAccess = () => {
   expect(mockStickyBuckets.saveAssignments).not.toHaveBeenCalled();
 };
 
-describe("POST /api/eval/:apiKey with failOnLookupError", () => {
-  beforeAll(() => initialize(true));
-  beforeEach(() => jest.clearAllMocks());
+// Each test starts past the previous test's 30-second cache lifetime.
+let clockOffset = 0;
+beforeEach(() => {
+  jest.clearAllMocks();
+  clockOffset += 120_000;
+  jest.spyOn(Date, "now").mockReturnValue(Date.now() + clockOffset);
+});
+afterEach(() => jest.restoreAllMocks());
 
+describe("POST /api/eval/:apiKey with failOnLookupError", () => {
   test("answers 500 when the read of loaded groups fails", async () => {
     redis.hgetall.mockRejectedValueOnce(new Error("connection lost"));
     const { status, body } = await evaluate("member");
@@ -134,40 +162,91 @@ describe("POST /api/eval/:apiKey with failOnLookupError", () => {
     expectNoStickyBucketAccess();
   });
 
-  test("reads the loaded groups again after a read times out", async () => {
-    // Past the cached group state's 30-second lifetime, so this reads Redis.
-    const now = jest.spyOn(Date, "now").mockReturnValue(Date.now() + 60_000);
+  test("answers 500 while a read of the loaded groups hangs, and 200 once it's replaced", async () => {
+    const start = Date.now();
     redis.hgetall.mockReturnValueOnce(new Promise<never>(() => {}));
     expect((await evaluate("member")).body).toEqual(failed);
+    // The read is still pending, so this waits on it instead of reading again.
+    expect((await evaluate("member")).body).toEqual(failed);
+    expect(redis.hgetall).toHaveBeenCalledTimes(1);
+    // A read pending for over 30 seconds is replaced.
+    jest.mocked(Date.now).mockReturnValue(start + 31_000);
     expect(await evaluate("member")).toMatchObject({
       status: 200,
       value: "in",
     });
-    now.mockRestore();
+  });
+
+  // The Proxy reads the groups the whole payload uses, and the evaluator
+  // looks up groups that features outside the scope use.
+  test("answers 500 to a scoped request when only features outside the scope use remote groups", async () => {
+    const scope = { include: { featureIds: ["plain"] } };
+    redis.hgetall.mockRejectedValueOnce(new Error("connection lost"));
+    expect((await evaluate("member", scope)).body).toEqual(failed);
+    expect(redis.hgetall).toHaveBeenCalledTimes(1);
+
+    redis.smembers.mockRejectedValueOnce(new Error("connection lost"));
+    expect((await evaluate("member", scope)).body).toEqual(failed);
+    expect(redis.smembers).toHaveBeenCalledTimes(1);
+
+    const { status, body } = await evaluate("member", scope);
+    expect(status).toBe(200);
+    expect(Object.keys(body.features)).toEqual(["plain"]);
   });
 
   test("evaluates members and non-members as before", async () => {
     expect(await evaluate("member")).toMatchObject({
       status: 200,
       value: "in",
+      body: { features: { notInGroup: { defaultValue: "default" } } },
     });
     expect(await evaluate("other")).toMatchObject({
       status: 200,
       value: "out",
+      body: { features: { notInGroup: { defaultValue: "out" } } },
     });
     expect(mockStickyBuckets.getAllAssignments).toHaveBeenCalled();
     expect(mockStickyBuckets.saveAssignments).toHaveBeenCalled();
   });
-});
 
-describe("POST /api/eval/:apiKey without failOnLookupError", () => {
-  beforeAll(() => initialize(false));
-
-  test("evaluates the user as in no remote groups when a lookup fails", async () => {
-    redis.smembers.mockRejectedValueOnce(new Error("connection lost"));
+  test("answers 200 and skips the rules for a group that hasn't loaded", async () => {
+    redis.hgetall.mockResolvedValueOnce({ __updatedAt: hash.__updatedAt });
     expect(await evaluate("member")).toMatchObject({
       status: 200,
       value: "out",
+      body: { features: { notInGroup: { defaultValue: "default" } } },
+    });
+    expect(redis.smembers).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /api/eval/:apiKey without failOnLookupError", () => {
+  test("skips remote group rules after a failed lookup and reserves 500 for the opted-in route", async () => {
+    redis.smembers.mockRejectedValueOnce(new Error("connection lost"));
+    const defaultResponse = await evaluate("member", undefined, "/default");
+    expect(defaultResponse).toMatchObject({
+      status: 200,
+      value: "out",
+      body: { features: { notInGroup: { defaultValue: "default" } } },
+    });
+    expect(defaultResponse.body).not.toHaveProperty("dateUpdated");
+
+    redis.smembers.mockRejectedValueOnce(new Error("connection lost"));
+    expect(await evaluate("member")).toMatchObject({
+      status: 500,
+      body: failed,
+    });
+  });
+
+  test("blocks remote group rules and keeps the payload date when the metadata read fails", async () => {
+    redis.hgetall.mockRejectedValueOnce(new Error("connection lost"));
+    expect(await evaluate("member", undefined, "/default")).toMatchObject({
+      status: 200,
+      value: "out",
+      body: {
+        dateUpdated: payload.dateUpdated,
+        features: { notInGroup: { defaultValue: "default" } },
+      },
     });
   });
 });
