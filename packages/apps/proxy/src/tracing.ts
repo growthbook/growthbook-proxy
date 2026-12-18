@@ -30,10 +30,14 @@ const logLevel =
     : DiagLogLevel.INFO;
 diag.setLogger(new DiagConsoleLogger(), logLevel);
 
-const metricReader = new PeriodicExportingMetricReader({
-  exporter: new OTLPMetricExporter(),
-  exportIntervalMillis: 10000,
-});
+// Let NodeSDK configure its built-in Prometheus reader from the environment.
+const metricReader =
+  process.env.OTEL_METRICS_EXPORTER === "prometheus"
+    ? undefined
+    : new PeriodicExportingMetricReader({
+        exporter: new OTLPMetricExporter(),
+        exportIntervalMillis: 10000,
+      });
 
 const sdk = new opentelemetry.NodeSDK({
   instrumentations: getNodeAutoInstrumentations(),
