@@ -18,6 +18,8 @@ export class RedisStickyBucketService extends StickyBucketService {
   private readonly ttl?: number;
 
   private writeBuffer: Record<string, string> = {};
+  private writeSeq = 0;
+  private latestSeq: Record<string, number> = {};
 
   public constructor({
     connectionUrl,
@@ -92,6 +94,7 @@ export class RedisStickyBucketService extends StickyBucketService {
     const key = `${doc.attributeName}||${doc.attributeValue}`;
     if (!this.client) return;
     this.writeBuffer[key] = JSON.stringify(doc);
+    this.latestSeq[key] = ++this.writeSeq;
   }
 
   public async onEvaluate() {
@@ -102,6 +105,7 @@ export class RedisStickyBucketService extends StickyBucketService {
     this.writeBuffer = {};
     const entries = Object.entries(buffer);
     if (entries.length === 0) return;
+    const seqs = entries.map(([key]) => this.latestSeq[key]);
     // per-key SETs so keys route correctly on cluster and failures surface
     const results = await Promise.allSettled(
       entries.map(([key, value]) =>
@@ -111,6 +115,19 @@ export class RedisStickyBucketService extends StickyBucketService {
       ),
     );
     const failed = entries.filter((_, i) => results[i].status === "rejected");
+    // only requeue entries with no newer save for the same key since this flush
+    const requeue = entries.filter(
+      ([key], i) =>
+        results[i].status === "rejected" && this.latestSeq[key] === seqs[i],
+    );
+    entries.forEach(([key], i) => {
+      if (
+        results[i].status === "fulfilled" &&
+        this.latestSeq[key] === seqs[i]
+      ) {
+        delete this.latestSeq[key];
+      }
+    });
     if (failed.length) {
       const err = (
         results.find((r) => r.status === "rejected") as PromiseRejectedResult
@@ -120,7 +137,7 @@ export class RedisStickyBucketService extends StickyBucketService {
         "unable to save sticky buckets, requeueing",
       );
       // retry on next flush; newer writes win
-      this.writeBuffer = { ...Object.fromEntries(failed), ...this.writeBuffer };
+      this.writeBuffer = { ...Object.fromEntries(requeue), ...this.writeBuffer };
     }
   }
 
