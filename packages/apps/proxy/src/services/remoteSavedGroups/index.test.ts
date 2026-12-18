@@ -130,4 +130,21 @@ describe("remote group change beacons", () => {
     await getWatcher().check();
     expect(publishBeacon.mock.calls).toEqual([["withGroups"], ["notCached"]]);
   });
+
+  it("keeps a newer read of the group state when an older one times out", async () => {
+    // Past the cached group state's lifetime, so read A goes to Redis.
+    const start = Date.now() + 120_000;
+    const now = jest.spyOn(Date, "now").mockReturnValue(start);
+    redis.hgetall.mockClear();
+    redis.hgetall.mockReturnValueOnce(new Promise<never>(() => {}));
+    const first = prepareRemoteGroups(payloads.withGroups);
+    // Read A's cache entry expires, so read B starts before A times out.
+    now.mockReturnValue(start + 31_000);
+    await prepareRemoteGroups(payloads.withGroups);
+    await first;
+    // Read A timing out leaves read B cached, so this doesn't read Redis.
+    await prepareRemoteGroups(payloads.withGroups);
+    expect(redis.hgetall).toHaveBeenCalledTimes(2);
+    now.mockRestore();
+  });
 });

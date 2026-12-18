@@ -143,7 +143,10 @@ function getGroupState(): Promise<GroupState> {
     });
     groupState = { value, expires: Date.now() + GROUP_STATE_TTL_MS };
     // A failed or timed-out read is retried on the next request.
-    value.catch(() => (groupState = null));
+    // Only clear this read, not a newer one that started after it.
+    value.catch(() => {
+      if (groupState?.value === value) groupState = null;
+    });
   }
   return groupState.value;
 }

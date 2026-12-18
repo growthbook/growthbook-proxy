@@ -1,6 +1,7 @@
 import express from "express";
 import dotenv from "dotenv";
 import { createHttp2Server } from "./http2";
+import { parseMilliseconds } from "./services/remoteSavedGroups/settings";
 import {
   CacheEngine,
   Context,
@@ -131,7 +132,7 @@ export default async () => {
       clusterOptionsJSON: process.env.REMOTE_SAVED_GROUPS_CLUSTER_OPTIONS_JSON
         ? JSON.parse(process.env.REMOTE_SAVED_GROUPS_CLUSTER_OPTIONS_JSON)
         : undefined,
-      timeoutMs: parseInt(process.env.REMOTE_SAVED_GROUPS_TIMEOUT_MS ?? "1000"),
+      timeoutMs: parseMilliseconds(process.env.REMOTE_SAVED_GROUPS_TIMEOUT_MS),
       failOnLookupError: envBool(
         process.env.REMOTE_SAVED_GROUPS_FAIL_ON_LOOKUP_ERROR,
       ),
