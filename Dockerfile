@@ -1,5 +1,7 @@
+ARG NODE_MAJOR=26
+
 # Build the GrowthBook Proxy app
-FROM node:26-slim
+FROM node:${NODE_MAJOR}-slim
 WORKDIR /usr/local/src/app
 
 RUN apt-get update && apt-get -y upgrade
@@ -31,7 +33,7 @@ RUN \
 # package manager, non-root uid 1000. ca-certificates ship in the base, so the
 # stock apt-upgrade + ca-certificates install is gone. Building from source
 # requires `docker login dhi.io` (free DHI Community tier); pulling needs no login.
-FROM dhi.io/node:26-debian13
+FROM dhi.io/node:${NODE_MAJOR}-debian13
 WORKDIR /app
 
 

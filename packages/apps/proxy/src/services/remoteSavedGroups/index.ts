@@ -126,6 +126,12 @@ let groupState: {
   expires: number;
 } | null = null;
 
+/**
+ * Reads the group state, or reuses the last read. Callers add their own
+ * timeout. A read that's still pending is shared, so a timeout doesn't start
+ * another read. After the state expires, or a group change clears it, the
+ * next request starts a new read, even if an older one is still pending.
+ */
 function getGroupState(): Promise<GroupState> {
   const redis = remoteSavedGroupsClients.lookups;
   if (!redis) return Promise.resolve({ attributes: {}, updatedAt: null });
@@ -137,7 +143,10 @@ function getGroupState(): Promise<GroupState> {
     });
     groupState = { value, expires: Date.now() + GROUP_STATE_TTL_MS };
     // A failed read is retried on the next request.
-    value.catch(() => (groupState = null));
+    // Only clear this read, not a newer one that started after it.
+    value.catch(() => {
+      if (groupState?.value === value) groupState = null;
+    });
   }
   return groupState.value;
 }
@@ -225,6 +234,7 @@ const prepared = new WeakMap<
  */
 export async function prepareRemoteGroups(
   payload: FeatureApiResponse | null,
+  onLookupError?: (err: unknown) => void,
 ): Promise<FeatureApiResponse | null> {
   if (!payload) return payload;
   const used = getUsedGroups(payload);
@@ -237,6 +247,7 @@ export async function prepareRemoteGroups(
   } catch (err) {
     // Treated as no group loaded, so every remote rule fails closed.
     logger.warn({ err }, "Could not read remote saved group attributes");
+    onLookupError?.(err);
     return blockRulesUsingGroups(payload, ids);
   }
   const cached = prepared.get(payload);

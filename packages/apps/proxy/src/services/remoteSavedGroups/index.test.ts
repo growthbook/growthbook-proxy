@@ -140,4 +140,109 @@ describe("remote group change beacons", () => {
     const after = await prepareRemoteGroups(payloads.withGroups);
     expect(after?.dateUpdated?.startsWith("2026-06-01")).toBe(true);
   });
+
+  describe("reads of the group state", () => {
+    // Each test starts past the previous one's cached state.
+    let offset = 0;
+    let now: jest.SpyInstance<number, []> | undefined;
+    const mockNow = () => {
+      offset += 120_000;
+      const start = Date.now() + offset;
+      now = jest.spyOn(Date, "now").mockReturnValue(start);
+      return { start, now };
+    };
+    beforeEach(() => redis.hgetall.mockClear());
+    afterEach(() => now?.mockRestore());
+
+    it("keeps a newer read when an older one fails", async () => {
+      const { start, now } = mockNow();
+      let fail: (err: Error) => void = () => {};
+      redis.hgetall.mockReturnValueOnce(
+        new Promise((_, reject) => (fail = reject)),
+      );
+      await prepareRemoteGroups(payloads.withGroups);
+      // Read A's state expires, so read B starts, and Redis answers it.
+      now.mockReturnValue(start + 31_000);
+      await prepareRemoteGroups(payloads.withGroups);
+      fail(new Error("connection lost"));
+      await new Promise((resolve) => setImmediate(resolve));
+      // Read A failing leaves read B cached, so this doesn't read Redis.
+      await prepareRemoteGroups(payloads.withGroups);
+      expect(redis.hgetall).toHaveBeenCalledTimes(2);
+    });
+
+    it("waits on the same Redis read after a timeout, and uses it once Redis answers", async () => {
+      mockNow();
+      let answer: (hash: Record<string, string>) => void = () => {};
+      redis.hgetall.mockReturnValueOnce(
+        new Promise((resolve) => (answer = resolve)),
+      );
+      const failed = jest.fn();
+      await prepareRemoteGroups(payloads.withGroups, failed);
+      expect(failed).toHaveBeenCalledTimes(1);
+
+      const next = prepareRemoteGroups(payloads.withGroups, failed);
+      answer({ ...hash, __updatedAt: "2026-06-01T00:00:00.000Z" });
+      expect((await next)?.dateUpdated?.startsWith("2026-06-01")).toBe(true);
+      expect(failed).toHaveBeenCalledTimes(1);
+      expect(redis.hgetall).toHaveBeenCalledTimes(1);
+    });
+
+    it("gives each request its own timeout", async () => {
+      mockNow();
+      jest.useFakeTimers({ doNotFake: ["Date"] });
+      try {
+        let answer: (hash: Record<string, string>) => void = () => {};
+        redis.hgetall.mockReturnValueOnce(
+          new Promise((resolve) => (answer = resolve)),
+        );
+        const failed = jest.fn();
+        const first = prepareRemoteGroups(payloads.withGroups, failed);
+        await jest.advanceTimersByTimeAsync(30);
+        const second = prepareRemoteGroups(payloads.withGroups, failed);
+        // The first request times out at 50 ms. The second has until 80 ms.
+        await jest.advanceTimersByTimeAsync(30);
+        await first;
+        expect(failed).toHaveBeenCalledTimes(1);
+        answer({ ...hash });
+        await second;
+        expect(failed).toHaveBeenCalledTimes(1);
+        expect(redis.hgetall).toHaveBeenCalledTimes(1);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it("replaces a read that never settles after 30 seconds", async () => {
+      const { start, now } = mockNow();
+      redis.hgetall.mockReturnValueOnce(new Promise<never>(() => {}));
+      const failed = jest.fn();
+      await prepareRemoteGroups(payloads.withGroups, failed);
+      now.mockReturnValue(start + 29_000);
+      await prepareRemoteGroups(payloads.withGroups, failed);
+      expect(failed).toHaveBeenCalledTimes(2);
+      expect(redis.hgetall).toHaveBeenCalledTimes(1);
+
+      now.mockReturnValue(start + 31_000);
+      await prepareRemoteGroups(payloads.withGroups, failed);
+      expect(failed).toHaveBeenCalledTimes(2);
+      expect(redis.hgetall).toHaveBeenCalledTimes(2);
+    });
+
+    it("reads again after a change, even while an older read is pending", async () => {
+      mockNow();
+      redis.hgetall.mockReturnValueOnce(new Promise<never>(() => {}));
+      await prepareRemoteGroups(payloads.withGroups);
+
+      // The pending read may be from before the change, so it isn't reused.
+      const updatedAt = hash.__updatedAt;
+      hash.__updatedAt = "2026-07-01T00:00:00.000Z";
+      await getWatcher().check();
+      expect(redis.hgetall).toHaveBeenCalledTimes(2);
+      expect(publishBeacon).toHaveBeenCalledWith("withGroups");
+      const after = await prepareRemoteGroups(payloads.withGroups);
+      expect(after?.dateUpdated?.startsWith("2026-07-01")).toBe(true);
+      hash.__updatedAt = updatedAt;
+    });
+  });
 });
