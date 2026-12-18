@@ -9,8 +9,15 @@ export interface RemoteSavedGroupsSettings {
   useCluster?: boolean;
   clusterRootNodesJSON?: ClusterNode[];
   clusterOptionsJSON?: ClusterOptions;
-  /** How long a lookup may take before the user is evaluated as in no remote groups. */
+  /**
+   * How long a lookup may take before it counts as failed: a whole number of
+   * milliseconds from 1 to 2147483647.
+   */
   timeoutMs?: number;
+  /**
+   * Return HTTP 500 when a remote saved group lookup fails or times out.
+   */
+  failOnLookupError?: boolean;
   /** Whether this instance runs the loader. */
   runLoader?: boolean;
   pollIntervalMs?: number;
@@ -38,9 +45,36 @@ export function runsLoader(settings: RemoteSavedGroupsSettings): boolean {
   return !!(settings.runLoader || settings.loaderOnly);
 }
 
+// The longest delay Node's timers support. Node runs a longer one after 1 ms.
+const MAX_TIMEOUT_MS = 2 ** 31 - 1;
+
 /**
- * Throws at startup when settings are missing: the Redis to use, and the
- * store ID when this instance runs the loader.
+ * Reads a whole number of milliseconds from an environment variable.
+ * Unset or empty gives undefined, for the default. Anything else that isn't
+ * only digits gives NaN, so the settings check rejects it, instead of
+ * parseInt reading "1e3" as 1.
+ */
+export function parseMilliseconds(
+  value: string | undefined,
+): number | undefined {
+  const trimmed = value?.trim();
+  if (!trimmed) return undefined;
+  return /^\d+$/.test(trimmed) ? Number(trimmed) : NaN;
+}
+
+function getTimeoutProblem(settings: RemoteSavedGroupsSettings): string | null {
+  const timeout = settings.timeoutMs;
+  // Loader-only instances don't look groups up, so they don't use it.
+  if (timeout === undefined || settings.loaderOnly) return null;
+  if (Number.isInteger(timeout) && timeout >= 1 && timeout <= MAX_TIMEOUT_MS) {
+    return null;
+  }
+  return `REMOTE_SAVED_GROUPS_TIMEOUT_MS: expected a whole number of milliseconds from 1 to ${MAX_TIMEOUT_MS}`;
+}
+
+/**
+ * Throws at startup when settings are missing or invalid: the Redis to use,
+ * the lookup timeout, and the store ID when this instance runs the loader.
  */
 export function checkRemoteSavedGroupsSettings(
   settings: RemoteSavedGroupsSettings,
@@ -51,6 +85,8 @@ export function checkRemoteSavedGroupsSettings(
     clusterRootNodes: settings.clusterRootNodesJSON,
   });
   if (redisProblem) throw new Error(redisProblem);
+  const timeoutProblem = getTimeoutProblem(settings);
+  if (timeoutProblem) throw new Error(timeoutProblem);
   const interval = settings.updateCheckIntervalMs;
   if (interval !== undefined && !(interval >= 0)) {
     throw new Error(
