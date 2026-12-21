@@ -5,16 +5,16 @@ import { validateEventStreamChannelMiddleware } from "../middleware/eventStream/
 
 const getSubscribeToEventStream = async (req: Request, res: Response) => {
   if (eventStreamManager) {
-    eventStreamManager.subscribe(req, res);
+    await eventStreamManager.subscribe(req, res);
   }
 };
 
 export const eventStreamRouter = express.Router();
-eventStreamRouter.use(apiKeyMiddleware);
 
 // subscribe clients to streaming updates
 eventStreamRouter.get(
   "/:apiKey",
+  apiKeyMiddleware,
   validateEventStreamChannelMiddleware,
   getSubscribeToEventStream,
 );

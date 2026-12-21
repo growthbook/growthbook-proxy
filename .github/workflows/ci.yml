@@ -6,11 +6,16 @@ on:
       - "pnpm-lock.yaml"
       - ".eslint*"
       - ".github/workflows/ci.yml"
+      - ".github/scripts/check-licenses.mjs"
 
 jobs:
   # Linting and type checking
   ci:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        # Oldest supported (engines) and the Docker image's
+        node-version: ["22", "26"]
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -21,7 +26,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version: ${{ matrix.node-version }}
           cache: "pnpm"
 
       - name: Cache eslint
@@ -58,3 +63,7 @@ jobs:
         run: pnpm -r --if-present test
         env:
           CI: true
+
+      - name: Check dependency licenses
+        if: matrix.node-version == '26'
+        run: pnpm check-licenses

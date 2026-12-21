@@ -29,6 +29,21 @@ The GrowthBook Proxy repository is a mono-repo containing the following packages
 
 ### What's new
 
+**Version 1.8.1**
+
+- Updated Node.js in the Docker image
+
+**Version 1.8.0**
+
+- Remote evaluation can return part of a connection's flags. Send a `scope` with `POST /api/eval/:clientKey` to filter by project, tag, custom field or feature ID (see **Remote Evaluation** below)
+
+**Version 1.7.0**
+
+- The Docker image runs on Node 26 without pm2. A crash now exits the container, so set a restart policy (see **Other common configuration options** below)
+- Remote Saved Groups can load a different upload per environment with `REMOTE_SAVED_GROUPS_ENVIRONMENT`, and undo loads that fail
+- Added `MAX_FEATURES_PAYLOAD_SIZE` (default `16mb`) for payloads pushed from GrowthBook
+- Fixes for SSE across replicas, caching behind a CDN, and memory growth, plus security hardening and updates
+
 **Version 1.6.0**
 
 - Added Remote Saved Groups: the Proxy loads large ID lists from GrowthBook into Redis and looks up each user's groups during remote evaluation. Turn it on with `ENABLE_REMOTE_SAVED_GROUPS` (see **Remote Saved Groups** below). Needs GrowthBook 5.2 or later
@@ -249,7 +264,7 @@ Although we recommend terminating SSL using your load balancer, you can also con
 - `HTTPS_CERT` - The SSL certificate
 - `HTTPS_KEY` - The SSL key
 
-_Note: HTTP/2 support (via spdy) requires Node.js 22 or earlier. The official Docker image runs Node.js 22._
+_Note: HTTP/2 uses Node.js's built-in `http2` module, and the same port still accepts HTTP/1.1 clients. The official Docker image runs Node.js 26._
 
 If the GrowthBook app your proxy is connecting to is using a self-signed certificate, you can disable certificate verification by setting `NODE_TLS_REJECT_UNAUTHORIZED` to "0".
 
@@ -282,6 +297,20 @@ To let Prometheus scrape the proxy's metrics, set `OTEL_METRICS_EXPORTER=prometh
   - `STICKY_BUCKET_CLUSTER_OPTIONS_JSON` - JSON object of ClusterOptions (ioredis)
   - `STICKY_BUCKET_TTL` - Number of seconds before a sticky bucket document expires in Redis. Omit to never expire (default)
 
+To evaluate only part of a connection's flags, add a `scope` to the body of `POST /api/eval/:clientKey`:
+
+```json
+{
+  "attributes": { "id": "user-123" },
+  "scope": { "include": { "tags": ["checkout"] } }
+}
+```
+
+- `include` and `exclude` filter by `projects`, `tags` and `customFields`, which the SDK Connection must include in the payload. `include` also takes `featureIds`.
+- An empty list matches nothing.
+- Prerequisites of matching flags are returned too, unless the scope sets `"prerequisites": "filter"`.
+- Standalone experiments are filtered the same way, and skipped when `featureIds` is set.
+
 **Remote Saved Groups**
 
 Remote saved groups keep their IDs out of the SDK payload. The Proxy loads uploaded groups into Redis and looks up each user's groups before remote evaluation.
@@ -301,14 +330,20 @@ Settings:
   - `REMOTE_SAVED_GROUPS_USE_CLUSTER` - "true" or "1" to enable Redis cluster mode (default: `false`)
   - `REMOTE_SAVED_GROUPS_CLUSTER_ROOT_NODES_JSON` - JSON array of ClusterNode objects (ioredis). Required with cluster mode
   - `REMOTE_SAVED_GROUPS_CLUSTER_OPTIONS_JSON` - JSON object of ClusterOptions (ioredis), e.g. `redisOptions` with the TLS settings and credentials for the cluster's nodes
-  - `REMOTE_SAVED_GROUPS_TIMEOUT_MS` - How long a user's group lookup may take before remote evaluation treats them as in no remote groups. That response has no `dateUpdated`, so SDKs accept the next correct one (default: `1000`)
+  - `REMOTE_SAVED_GROUPS_TIMEOUT_MS` - How long the Proxy waits for a remote group lookup, in whole milliseconds from 1 to 2147483647 (default: `1000`). An unset or blank value uses the default. An invalid value stops the Proxy from starting. Loader-only instances ignore this setting
+  - `REMOTE_SAVED_GROUPS_FAIL_ON_LOOKUP_ERROR` - "true" or "1" to return HTTP 500 with `{"status":500,"error":"Remote saved group lookup failed"}` when a user's group lookup fails or times out, or when the Proxy can't read which groups are loaded (default: `false`)
   - `REMOTE_SAVED_GROUPS_UPDATE_CHECK_INTERVAL_MS` - How often this instance checks Redis for membership changes, to tell streaming (SSE) remote evaluation clients to refetch. `0` turns it off (default: `5000` = 5 seconds)
   - `REMOTE_SAVED_GROUPS_STORE_ID` - Identifies this Redis in GrowthBook's load reports, such as `redis-us-east` (1 to 100 characters). Required when this instance runs the loader. Use one ID per Redis: replicas sharing a Redis (or a Redis Cluster) use the same ID, and each Redis gets a different one
+  - `REMOTE_SAVED_GROUPS_ENVIRONMENT` - The GrowthBook environment this Redis serves, such as `staging`. The loader loads each group's upload for that environment. Leave it unset to load the default uploads. Use one environment per Redis: the loader records the environment in the Redis's `gb:environment` key, and a loader set up for a different environment logs an error and loads nothing. A loader with a confirmed environment can take over a Redis recorded with no environment. Otherwise, to change a Redis's environment, update every loader that uses it, then delete that key
   - `REMOTE_SAVED_GROUPS_LOADER` - "true" or "1" to load uploaded groups into Redis from this instance. Instances sharing a Redis take turns (default: `true`)
   - `REMOTE_SAVED_GROUPS_POLL_INTERVAL_MS` - How often the loader checks for new uploads (default: `300000` = 5 minutes)
   - `REMOTE_SAVED_GROUPS_LOADER_ONLY` - "true" or "1" to only run the loader, with no proxying or evaluation, e.g. next to your Redis for backends and edge apps without a Proxy (default: `false`)
 
 The loader calls GrowthBook's API with `SECRET_API_KEY`. To report load status back to GrowthBook, the key needs permission to publish saved groups.
+
+By default, remote evaluation still returns HTTP 200 if a lookup fails. Rules in GrowthBook-generated payloads that require a remote group result are skipped. If the user's membership lookup fails, the response omits `dateUpdated` so SDKs can accept the next successful result. If the metadata read fails, the Proxy blocks the affected rules and keeps the payload's `dateUpdated`.
+
+When `REMOTE_SAVED_GROUPS_FAIL_ON_LOOKUP_ERROR` is enabled, the 500 covers the entire response. A scoped request can fail even when only features outside the scope use remote groups. A failed initial fetch doesn't start streaming in the JavaScript SDK. If the stream is already open, the SDK doesn't retry a failed fetch triggered by an update event. It keeps its current values until a later fetch succeeds.
 
 How changes reach users:
 
@@ -328,4 +363,6 @@ How changes reach users:
 
 - `SHUTDOWN_DELAY_MS` - On SIGTERM/SIGINT, keep serving for this long while `/healthcheck` returns `503` so load balancers and Kubernetes stop routing traffic to the instance before it closes (default: `0` = close immediately)
 
-The Docker image sets `PM2_KILL_TIMEOUT=30000`, so pm2 waits up to 30s for the drain before force-killing the process; raise it if `SHUTDOWN_DELAY_MS` plus connection close time can exceed that. On Kubernetes, make sure `terminationGracePeriodSeconds` covers the delay too, and use a readiness probe against `/healthcheck` so the `503` takes the pod out of rotation.
+The Docker image runs the proxy as the container's main process, so your orchestrator's stop timeout decides how long the drain can take before the process is force-killed: make sure it covers `SHUTDOWN_DELAY_MS` plus connection close time (`docker stop` waits 10s by default; raise it with `--time` or Compose's `stop_grace_period`, and on Kubernetes with `terminationGracePeriodSeconds`). On Kubernetes, also use a readiness probe against `/healthcheck` so the `503` takes the pod out of rotation.
+
+The image doesn't restart the proxy inside the container if it crashes; the container exits instead, so set a restart policy (e.g. `--restart unless-stopped`, or Kubernetes' default `restartPolicy: Always`).

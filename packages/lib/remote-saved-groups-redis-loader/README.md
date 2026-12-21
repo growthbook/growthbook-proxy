@@ -33,8 +33,17 @@ npx remote-saved-groups-redis-loader
 - `REMOTE_SAVED_GROUPS_USE_CLUSTER` and `REMOTE_SAVED_GROUPS_CLUSTER_ROOT_NODES_JSON`: for Redis Cluster
 - `REMOTE_SAVED_GROUPS_CLUSTER_OPTIONS_JSON`: ioredis ClusterOptions for Redis Cluster, such as `redisOptions` with TLS settings and credentials
 - `REMOTE_SAVED_GROUPS_POLL_INTERVAL_MS`: how often to check for new files (default: 5 minutes)
+- `REMOTE_SAVED_GROUPS_ENVIRONMENT` (or `--environment`): the GrowthBook environment ID this Redis serves, such as `staging`. See [Environments](#environments)
 
 Several loaders can share a Redis. They take turns loading each group.
+
+## Environments
+
+A Remote Saved Group has a default file, and each environment can use its own file or no IDs instead. Set the environment a Redis serves, and the loader loads that environment's file for each group, or the default when it has none. Without it, the loader loads the default file of every group. The loader checks the environment against GrowthBook, and logs an error on each poll while GrowthBook has no environment with that ID. It still loads the default files, so a typo shows up in your logs, and it doesn't record an environment GrowthBook doesn't have.
+
+Redis holds one version of each group, so each Redis serves one environment. Use a different Redis and store ID for each environment that has its own files. The first loader to use a Redis records its environment, or that it has none, in the `gb:environment` key. A loader only records an environment once GrowthBook confirms it exists, or when GrowthBook is too old to list environments. A loader set up for a different environment logs an error on each poll and loads nothing. The exception is a Redis recorded with no environment: a loader with a confirmed environment takes it over, so you can set an environment after upgrading. To change the environment of a Redis in any other case, update every loader that uses it, then delete that key. If you delete it first, a loader that still has the old setting records the old environment again.
+
+With GrowthBook versions that don't support environment files, the loader loads the default file and leaves the environment out of its load reports.
 
 ## Using it in your own service
 
@@ -50,6 +59,7 @@ const loader = createLoader({
   apiKey: "secret_...",
   redis,
   storeId: "redis-us-east",
+  environment: "production",
 });
 
 loader.start();

@@ -1,5 +1,9 @@
 # Changelog
 
+## **1.4.0** - Dec 15, 2026
+
+- Evaluate part of a payload with the new `scope` option. `include` and `exclude` take the filters of the SDK's `reducePayload` (`projects`, `tags`, `customFields`), and `include.featureIds` keeps only the listed features. The prerequisites of what matches are returned too, unless `prerequisites` is `"filter"`
+
 ## **1.3.0** - Oct 30, 2026
 
 - Look up a user's Remote Saved Groups before evaluating, with the new `savedGroupResolver` option. Client-sent remote group IDs are ignored when a resolver is set, and a failed lookup counts as in no groups

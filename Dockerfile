@@ -1,5 +1,7 @@
+ARG NODE_MAJOR=26
+
 # Build the GrowthBook Proxy app
-FROM node:22-slim
+FROM node:${NODE_MAJOR}-slim
 WORKDIR /usr/local/src/app
 
 RUN apt-get update && apt-get -y upgrade
@@ -8,7 +10,8 @@ RUN apt-get install -y ca-certificates && \
   apt-get clean && \
   rm -rf /var/lib/apt/lists/*
 
-RUN corepack enable && corepack prepare pnpm@10.33.0 --activate
+# Node 25+ no longer bundles corepack
+RUN npm install -g pnpm@10.33.0
 
 # Copy over minimum files to install dependencies
 COPY package.json ./package.json
@@ -30,11 +33,9 @@ RUN \
 # package manager, non-root uid 1000. ca-certificates ship in the base, so the
 # stock apt-upgrade + ca-certificates install is gone. Building from source
 # requires `docker login dhi.io` (free DHI Community tier); pulling needs no login.
-FROM dhi.io/node:22-debian12
+FROM dhi.io/node:${NODE_MAJOR}-debian13
 WORKDIR /app
 
-# TEMP for CVE-2026-111497. Remove once dhi.io/node:22-debian12 ships >= 22.23.4.
-COPY --from=node:22.23.4-bookworm-slim /usr/local/bin/node /usr/local/bin/node
 
 COPY --from=0 /app/pruned/node_modules ./node_modules
 COPY --from=0 /app/pruned/package.json ./package.json
@@ -45,11 +46,8 @@ COPY buildinfo* ./buildinfo
 # yarn/pnpm shim: neither is shipped here, but deploy configs still override the CMD with `<pm> start:with-tracing`.
 COPY --chmod=755 bin/start-shim /usr/local/bin/yarn
 COPY --chmod=755 bin/start-shim /usr/local/bin/pnpm
+# pm2 is gone (AGPL), but deploy configs may pin the old `node node_modules/pm2/bin/pm2-runtime start dist/index.js` CMD.
+COPY --chmod=755 bin/start-shim ./node_modules/pm2/bin/pm2-runtime
 
 EXPOSE 3300
-# pm2 SIGKILLs the app 1600ms after SIGINT by default, cutting off SHUTDOWN_DELAY_MS drains; raise to a typical 30s grace period.
-ENV PM2_KILL_TIMEOUT=30000
-# Launch pm2-runtime via node directly: the .bin shim is a #!/bin/sh script, and
-# pm2's own entry relies on #!/usr/bin/env node — neither can exec here, but pm2
-# itself is plain Node.
-CMD ["node", "node_modules/pm2/bin/pm2-runtime", "start", "dist/index.js"]
+CMD ["node", "dist/index.js"]

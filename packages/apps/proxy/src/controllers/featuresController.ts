@@ -15,7 +15,12 @@ import {
 } from "../services/remoteSavedGroups";
 import { registrar } from "../services/registrar";
 import { apiKeyMiddleware } from "../middleware/apiKeyMiddleware";
-import webhookVerificationMiddleware from "../middleware/webhookVerificationMiddleware";
+import webhookVerificationMiddleware, {
+  requireVerifiedSignature,
+  verifyWebhookSignature,
+  webhookSignatureErrorHandler,
+} from "../middleware/webhookVerificationMiddleware";
+import { stalePushMiddleware } from "../middleware/stalePushMiddleware";
 import { reencryptionMiddleware } from "../middleware/reencryptionMiddleware";
 import { broadcastEventStreamMiddleware } from "../middleware/eventStream/broadcastEventStreamMiddleware";
 import { sseSupportMiddleware } from "../middleware/sseSupportMiddleware";
@@ -83,14 +88,32 @@ const getFeatures = async (req: Request, res: Response, next: NextFunction) => {
   return res.status(200).json(payload);
 };
 
+const filterValues = z.array(z.string()).max(1000).optional();
+const scopeFilters = z.strictObject({
+  projects: filterValues,
+  tags: filterValues,
+  customFields: z.record(z.string(), z.array(z.unknown()).max(1000)).optional(),
+});
+
 const bodySchema = z.object({
+  scope: z
+    .strictObject({
+      include: scopeFilters.extend({ featureIds: filterValues }).optional(),
+      exclude: scopeFilters.optional(),
+      prerequisites: z.enum(["keep", "filter"]).optional(),
+    })
+    .optional(),
   attributes: z.record(z.string(), z.any()).optional(),
   forcedVariations: z.record(z.string(), z.number()).optional(),
   forcedFeatures: z.array(z.tuple([z.string(), z.any()])).optional(),
   url: z.string().optional(),
 });
 
-const getEvaluatedFeatures = async (req: Request, res: Response) => {
+const getEvaluatedFeatures = async (
+  req: Request,
+  res: Response,
+  failOnLookupError: boolean,
+) => {
   if (!registrar?.growthbookApiHost) {
     return res.status(400).json({ message: "Missing GrowthBook API host" });
   }
@@ -186,24 +209,49 @@ const getEvaluatedFeatures = async (req: Request, res: Response) => {
     });
   }
 
-  if (savedGroupResolver) payload = await prepareRemoteGroups(payload);
-  else warnIfRemoteSavedGroupsOff(payload);
+  const handleLookupError = () => {
+    if (failOnLookupError) throw new RemoteSavedGroupLookupError();
+  };
 
-  payload = await evaluateFeatures({
-    payload,
-    attributes,
-    forcedVariations,
-    forcedFeatures: forcedFeaturesMap,
-    url,
-    stickyBucketService,
-    savedGroupResolver: savedGroupResolver ?? undefined,
-    onSavedGroupResolverError: (err) =>
-      logger.warn({ err }, "Remote saved group lookup failed"),
-    ctx: req.app.locals?.ctx,
-  });
+  try {
+    if (savedGroupResolver) {
+      payload = await prepareRemoteGroups(payload, handleLookupError);
+    } else warnIfRemoteSavedGroupsOff(payload);
 
+    payload = await evaluateFeatures({
+      payload,
+      scope: parsedBody.data.scope,
+      attributes,
+      forcedVariations,
+      forcedFeatures: forcedFeaturesMap,
+      url,
+      stickyBucketService,
+      savedGroupResolver: savedGroupResolver ?? undefined,
+      onSavedGroupResolverError: (err) => {
+        logger.warn({ err }, "Remote saved group lookup failed");
+        // evaluateFeatures resolves groups before evaluating, so this stops it
+        // before it reads or writes sticky bucket assignments.
+        handleLookupError();
+      },
+      ctx: req.app.locals?.ctx,
+    });
+  } catch (e) {
+    if (e instanceof RemoteSavedGroupLookupError) {
+      return lookupFailedResponse(res);
+    }
+    throw e;
+  }
   return res.status(200).json(payload);
 };
+
+class RemoteSavedGroupLookupError extends Error {}
+
+function lookupFailedResponse(res: Response) {
+  return res.status(500).json({
+    status: 500,
+    error: "Remote saved group lookup failed",
+  });
+}
 
 let warnedRemoteSavedGroups = false;
 const checkedPayloads = new WeakSet<object>();
@@ -240,7 +288,7 @@ export const featuresRouter = (ctx: Context) => {
 
   // proxy clients' "get features" endpoint call to GrowthBook, with cache layer
   router.get(
-    "/api/features/*path",
+    "/api/features/:apiKey",
     apiKeyMiddleware,
     sseSupportMiddleware,
     getFeatures,
@@ -248,14 +296,17 @@ export const featuresRouter = (ctx: Context) => {
 
   // get evaluated features for user, with cache layer for raw feature definitions. Uses a POST to encode attributes
   if (ctx.enableRemoteEval) {
+    const failOnLookupError =
+      ctx.enableRemoteSavedGroups === true &&
+      ctx.remoteSavedGroupsSettings?.failOnLookupError === true;
     router.post(
-      "/api/eval/*path",
+      "/api/eval/:apiKey",
       apiKeyMiddleware,
       express.json({
         limit: process.env.MAX_PAYLOAD_SIZE ?? MAX_PAYLOAD_SIZE,
       }),
       sseSupportMiddleware,
-      getEvaluatedFeatures,
+      (req, res) => getEvaluatedFeatures(req, res, failOnLookupError),
     );
   }
 
@@ -263,12 +314,16 @@ export const featuresRouter = (ctx: Context) => {
   router.post(
     "/proxy/features",
     apiKeyMiddleware,
+    // Unsigned requests are turned away before their body is read, and a bad
+    // signature before it is parsed.
+    webhookVerificationMiddleware,
     express.json({
       limit: getMaxFeaturesPayloadSize(),
-      verify: (req: Request, res: Response, buf: Buffer) =>
-        (res.locals.rawBody = buf),
+      verify: verifyWebhookSignature,
     }),
-    webhookVerificationMiddleware,
+    webhookSignatureErrorHandler,
+    requireVerifiedSignature,
+    stalePushMiddleware,
     reencryptionMiddleware,
     broadcastEventStreamMiddleware,
     postFeatures,

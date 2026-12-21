@@ -29,11 +29,17 @@ export class ApiError extends Error {
   }
 }
 
+type ApiUpload = { version: number; numeric?: boolean };
+
 type ApiSavedGroup = {
   id: string;
   type: string;
   attributeKey?: string;
-  currentUpload?: { version: number; numeric?: boolean } | null;
+  currentUpload?: ApiUpload | null;
+  environmentOverrides?: Record<
+    string,
+    { uploadVersion: number | null; upload?: ApiUpload | null }
+  >;
 };
 
 type ApiSavedGroupPage = {
@@ -53,10 +59,13 @@ const DOWNLOAD_IDLE_TIMEOUT_MS = 60 * 1000;
 export class GrowthBookApi {
   private readonly apiHost: string;
   private readonly apiKey: string;
+  private readonly environment: string | undefined;
+  private environmentsSupported = false;
 
-  constructor(apiHost: string, apiKey: string) {
+  constructor(apiHost: string, apiKey: string, environment?: string) {
     this.apiHost = apiHost.replace(/\/*$/, "");
     this.apiKey = apiKey;
+    this.environment = environment || undefined;
   }
 
   async listRemoteGroups(): Promise<RemoteGroup[]> {
@@ -68,12 +77,19 @@ export class GrowthBookApi {
       );
       const page = (await res.json()) as ApiSavedGroupPage;
       for (const g of page.savedGroups) {
-        const group = toRemoteGroup(g);
+        const group = this.toRemoteGroup(g);
         if (group) groups.push(group);
       }
       if (!page.hasMore || page.nextOffset === null) return groups;
       offset = page.nextOffset;
     }
+  }
+
+  /** The IDs of the environments the API key can see. */
+  async listEnvironmentIds(): Promise<string[]> {
+    const res = await this.request("/api/v1/environments");
+    const body = (await res.json()) as { environments: { id: string }[] };
+    return body.environments.map((e) => e.id);
   }
 
   /** One remote group, or null if it was deleted or is no longer remote. */
@@ -83,7 +99,7 @@ export class GrowthBookApi {
         `/api/v1/saved-groups/${encodeURIComponent(id)}`,
       );
       const body = (await res.json()) as { savedGroup: ApiSavedGroup };
-      return toRemoteGroup(body.savedGroup);
+      return this.toRemoteGroup(body.savedGroup);
     } catch (e) {
       if (e instanceof ApiError && e.status === 404) return null;
       throw e;
@@ -131,6 +147,8 @@ export class GrowthBookApi {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         storeId,
+        ...(this.environment &&
+          this.environmentsSupported && { environment: this.environment }),
         status:
           status.type === "failed"
             ? { ...status, error: status.error.slice(0, MAX_ERROR_LENGTH) }
@@ -162,20 +180,22 @@ export class GrowthBookApi {
   private headers() {
     return { Authorization: `Bearer ${this.apiKey}` };
   }
-}
 
-function toRemoteGroup(g: ApiSavedGroup): RemoteGroup | null {
-  if (g.type !== "remote" || !g.attributeKey) return null;
-  return {
-    id: g.id,
-    attributeKey: g.attributeKey,
-    currentUpload: g.currentUpload
-      ? {
-          version: g.currentUpload.version,
-          numeric: g.currentUpload.numeric === true,
-        }
-      : null,
-  };
+  private toRemoteGroup(g: ApiSavedGroup): RemoteGroup | null {
+    if (g.type !== "remote" || !g.attributeKey) return null;
+    if (g.environmentOverrides) this.environmentsSupported = true;
+    const override = this.environment
+      ? g.environmentOverrides?.[this.environment]
+      : undefined;
+    const upload = override ? override.upload : g.currentUpload;
+    return {
+      id: g.id,
+      attributeKey: g.attributeKey,
+      currentUpload: upload
+        ? { version: upload.version, numeric: upload.numeric === true }
+        : null,
+    };
+  }
 }
 
 // The idle timeout covers the whole download: connecting, waiting for the

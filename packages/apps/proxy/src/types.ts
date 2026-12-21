@@ -58,7 +58,6 @@ export interface Context {
   remoteSavedGroupsSettings?: {
     engine: RemoteSavedGroupsEngine;
   } & RemoteSavedGroupsSettings;
-  proxyAllRequests?: boolean;
   environment?: "development" | "production";
   verboseDebugging?: boolean;
   maxPayloadSize?: string;

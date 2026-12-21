@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { parseArgs } from "node:util";
 import { createLoader, getStoreIdProblem } from "./loader";
 import { createRedisClient, getRedisSettingsProblem } from "./client";
 import { warnIfRedisCanEvict } from "./eviction";
@@ -17,6 +18,25 @@ if (storeIdProblem) {
   console.error(`REMOTE_SAVED_GROUPS_STORE_ID: ${storeIdProblem}`);
   process.exit(1);
 }
+
+let environmentArg: string | undefined;
+try {
+  environmentArg = parseArgs({
+    options: { environment: { type: "string" } },
+  }).values.environment;
+} catch (e) {
+  console.error(e instanceof Error ? e.message : String(e));
+  console.error(
+    "Usage: remote-saved-groups-redis-loader [--environment <id>]. Other settings come from environment variables; see the README.",
+  );
+  process.exit(1);
+}
+if (environmentArg === "") {
+  console.error("--environment needs a value");
+  process.exit(1);
+}
+const environment =
+  environmentArg ?? (env.REMOTE_SAVED_GROUPS_ENVIRONMENT || undefined);
 
 const redisSettings = {
   connectionUrl: env.REMOTE_SAVED_GROUPS_CONNECTION_URL,
@@ -41,6 +61,7 @@ const loader = createLoader({
   apiKey,
   redis,
   storeId,
+  environment,
   pollIntervalMs: env.REMOTE_SAVED_GROUPS_POLL_INTERVAL_MS
     ? parseInt(env.REMOTE_SAVED_GROUPS_POLL_INTERVAL_MS)
     : undefined,

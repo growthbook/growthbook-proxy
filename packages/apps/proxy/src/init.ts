@@ -1,5 +1,7 @@
 import express from "express";
 import dotenv from "dotenv";
+import { createHttp2Server } from "./http2";
+import { parseMilliseconds } from "./services/remoteSavedGroups/settings";
 import {
   CacheEngine,
   Context,
@@ -130,7 +132,10 @@ export default async () => {
       clusterOptionsJSON: process.env.REMOTE_SAVED_GROUPS_CLUSTER_OPTIONS_JSON
         ? JSON.parse(process.env.REMOTE_SAVED_GROUPS_CLUSTER_OPTIONS_JSON)
         : undefined,
-      timeoutMs: parseInt(process.env.REMOTE_SAVED_GROUPS_TIMEOUT_MS ?? "1000"),
+      timeoutMs: parseMilliseconds(process.env.REMOTE_SAVED_GROUPS_TIMEOUT_MS),
+      failOnLookupError: envBool(
+        process.env.REMOTE_SAVED_GROUPS_FAIL_ON_LOOKUP_ERROR,
+      ),
       runLoader: envBool(process.env.REMOTE_SAVED_GROUPS_LOADER, true),
       pollIntervalMs: parseInt(
         process.env.REMOTE_SAVED_GROUPS_POLL_INTERVAL_MS ?? "300000",
@@ -140,6 +145,7 @@ export default async () => {
       ),
       loaderOnly: envBool(process.env.REMOTE_SAVED_GROUPS_LOADER_ONLY),
       storeId: process.env.REMOTE_SAVED_GROUPS_STORE_ID,
+      environment: process.env.REMOTE_SAVED_GROUPS_ENVIRONMENT || undefined,
     },
   };
 
@@ -175,15 +181,7 @@ export default async () => {
 
   // Start app
   if (USE_HTTP2) {
-    // Lazy-loaded: spdy crashes at import time on Node >= 23
-    const spdy = await import("spdy");
-    server = spdy.createServer(
-      {
-        key: HTTPS_KEY,
-        cert: HTTPS_CERT,
-      },
-      app,
-    );
+    server = createHttp2Server(app, { key: HTTPS_KEY, cert: HTTPS_CERT });
     server.listen(PROXY_PORT, () => {
       console.info(`GrowthBook proxy running over HTTP2, port ${PROXY_PORT}`);
     });

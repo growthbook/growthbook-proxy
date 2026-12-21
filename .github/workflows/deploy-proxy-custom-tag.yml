@@ -7,17 +7,36 @@ on:
         description: 'Git ref (branch, tag, or commit SHA)'
         required: true
       custom_tag:
-        description: 'Custom Docker tag (e.g., feature-branch-name, test-v1)'
+        description: 'Custom Docker tag (e.g., feature-branch-name, test-v1). Cannot be latest or start with git- or v and a digit.'
         required: true
 
 jobs:
   docker:
     runs-on: ubuntu-latest
     if: ${{ github.repository == 'growthbook/growthbook-proxy' }}
+    environment: docker-publish
     permissions:
       contents: read
       id-token: write
     steps:
+      # Inputs reach scripts only through env, and only after this check.
+      - name: Validate inputs
+        env:
+          REF: ${{ github.event.inputs.ref }}
+          CUSTOM_TAG: ${{ github.event.inputs.custom_tag }}
+        run: |
+          ref_pattern='^[A-Za-z0-9][A-Za-z0-9._/-]*$'
+          tag_pattern='^[a-z][a-z0-9._-]{0,99}$'
+          if [[ ! "$REF" =~ $ref_pattern ]]; then
+            echo "::error::ref must be a branch, tag or commit SHA."
+            exit 1
+          fi
+          # deploy-proxy.yml owns the release tags: latest, git-<sha> and git tags matching v[0-9]*.
+          if [[ ! "$CUSTOM_TAG" =~ $tag_pattern || "$CUSTOM_TAG" == latest || "$CUSTOM_TAG" == git-* || "$CUSTOM_TAG" == v[0-9]* ]]; then
+            echo "::error::custom_tag must start with a lowercase letter, contain only a-z, 0-9, '.', '_' and '-', and cannot be 'latest' or start with 'git-' or 'v' and a digit."
+            exit 1
+          fi
+
       - name: Checkout code
         uses: actions/checkout@v4
         with:
@@ -41,6 +60,8 @@ jobs:
         uses: depot/setup-action@v1
 
       - name: Verify checked out ref matches input
+        env:
+          REF: ${{ github.event.inputs.ref }}
         run: |
           COMMIT_SHA=$(git rev-parse HEAD)
           if [ -z "$COMMIT_SHA" ]; then
@@ -48,19 +69,21 @@ jobs:
             exit 1
           fi
           
-          REQUESTED_SHA=$(git rev-parse "${{ github.event.inputs.ref }}" 2>/dev/null)
+          REQUESTED_SHA=$(git rev-parse "$REF" 2>/dev/null)
           if [ -z "$REQUESTED_SHA" ]; then
-            echo "Error: Could not resolve requested ref: ${{ github.event.inputs.ref }}"
+            echo "Error: Could not resolve requested ref: $REF"
             exit 1
           fi
           
           if [ "$COMMIT_SHA" != "$REQUESTED_SHA" ]; then
-            echo "Error: Checked out SHA ($COMMIT_SHA) doesn't match requested ref (${{ github.event.inputs.ref }} -> $REQUESTED_SHA)"
+            echo "Error: Checked out SHA ($COMMIT_SHA) doesn't match requested ref ($REF -> $REQUESTED_SHA)"
             exit 1
           fi
 
       - name: Prepare build metadata
         id: metadata
+        env:
+          CUSTOM_TAG: ${{ github.event.inputs.custom_tag }}
         run: |
           # Get the actual commit SHA of the checked-out ref
           COMMIT_SHA=$(git rev-parse HEAD)
@@ -68,8 +91,7 @@ jobs:
           mkdir -p buildinfo
           echo "${COMMIT_SHA}" > buildinfo/SHA
           printf '%(%Y-%m-%dT%H:%M:%SZ)T' > buildinfo/DATE
-          echo "docker_sha=${COMMIT_SHA::7}" >> $GITHUB_OUTPUT
-          echo "tag=growthbook/proxy:${{ github.event.inputs.custom_tag }}" >> $GITHUB_OUTPUT
+          echo "tag=growthbook/proxy:$CUSTOM_TAG" >> $GITHUB_OUTPUT
 
       - name: Build, tag, and push image to Docker Hub
         uses: depot/build-push-action@v1
@@ -77,8 +99,7 @@ jobs:
           push: true
           context: .
           project: rrh2d9pr3p
-          tags: |
-            growthbook/proxy:git-${{ steps.metadata.outputs.docker_sha }}
-            ${{ steps.metadata.outputs.tag }}
+          # Only the custom tag. Release builds own the git-<sha> tags.
+          tags: ${{ steps.metadata.outputs.tag }}
           platforms: linux/amd64,linux/arm64
 
