@@ -131,6 +131,16 @@ describe("remote group change beacons", () => {
     expect(publishBeacon.mock.calls).toEqual([["withGroups"], ["notCached"]]);
   });
 
+  it("uses the new change time before this instance's watcher sees it", async () => {
+    await getWatcher().check();
+    await prepareRemoteGroups(payloads.withGroups);
+
+    // Another instance's watcher sent the beacon; this one hasn't checked yet.
+    hash.__updatedAt = "2026-06-01T00:00:00.000Z";
+    const after = await prepareRemoteGroups(payloads.withGroups);
+    expect(after?.dateUpdated?.startsWith("2026-06-01")).toBe(true);
+  });
+
   describe("reads of the group state", () => {
     // Each test starts past the previous one's cached state.
     let offset = 0;

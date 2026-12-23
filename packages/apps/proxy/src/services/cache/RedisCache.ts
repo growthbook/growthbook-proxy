@@ -12,12 +12,37 @@ import { Context } from "../../types";
 import { registrar } from "../registrar";
 import { CacheRefreshStrategy } from "../../types";
 import { payloadChanged } from "../payloadChanged";
-import { MemoryCache } from "./MemoryCache";
+import { MemoryCache, payloadDate } from "./MemoryCache";
 import { CacheEntry, CacheSettings } from "./index";
+
+// Dated entries are stored as {"dateUpdated":<ms>,"staleOn":"<ISO>",...} so
+// the date can be read from the first bytes without parsing the payload.
+const HEAD_BYTES = 63;
+const DATED_HEAD = /^\{"dateUpdated":(\d+),"staleOn":"/;
+
+// Writes ARGV[1] unless the stored entry has a newer dateUpdated (ms) than
+// ARGV[2]; then it only moves that entry's staleOn to ARGV[4]. Compare and
+// write run atomically, so proxy instances can't race.
+const SET_UNLESS_NEWER_SCRIPT = `
+local head = redis.call("GETRANGE", KEYS[1], 0, ${HEAD_BYTES})
+local digits = string.match(head, '^{"dateUpdated":(%d+),"staleOn":"')
+if digits and ARGV[2] ~= "" and tonumber(digits) > tonumber(ARGV[2]) then
+  redis.call("SETRANGE", KEYS[1], 27 + #digits, ARGV[4])
+  return 0
+end
+if ARGV[3] == "" then
+  redis.call("SET", KEYS[1], ARGV[1])
+else
+  redis.call("SET", KEYS[1], ARGV[1], "EX", ARGV[3])
+end
+return 1
+`;
 
 export class RedisCache {
   private client: Redis | Cluster | undefined;
   private clientUUID: string = uuidv4();
+  // a child object, since the cache instance itself is frozen
+  private readonly scripting = { unavailable: false };
 
   private readonly publishPayloadToChannel: boolean;
   private subscriberClient: Redis | Cluster | undefined;
@@ -168,7 +193,7 @@ export class RedisCache {
     return entry;
   }
 
-  public async set(key: string, payload: unknown) {
+  public async set(key: string, payload: unknown): Promise<boolean> {
     if (!this.client) {
       throw new Error("No redis client");
     }
@@ -186,15 +211,29 @@ export class RedisCache {
           ? undefined
           : new Date(Date.now() + this.expiresTTL),
     };
-    if (this.expiresTTL === "never") {
-      await this.client.set(key, JSON.stringify(entry));
-    } else {
-      await this.client.set(
-        key,
-        JSON.stringify(entry),
-        "EX",
-        this.expiresTTL / 1000,
-      );
+    const dateUpdated = payloadDate(payload);
+    const written = await this.setUnlessNewer(
+      key,
+      JSON.stringify(
+        isNaN(dateUpdated)
+          ? entry
+          : {
+              dateUpdated,
+              staleOn: entry.staleOn,
+              payload: entry.payload,
+              expiresOn: entry.expiresOn,
+            },
+      ),
+      dateUpdated,
+      entry.staleOn.toISOString(),
+    );
+    if (!written) {
+      // the local copy may be older than the newer stored entry
+      if (this.memoryCacheClient) {
+        const stored = await this.client.get(key);
+        if (stored) await this.memoryCacheClient.set(key, JSON.parse(stored));
+      }
+      return false;
     }
 
     // refresh MemoryCache
@@ -224,7 +263,7 @@ export class RedisCache {
             payload,
           }),
         );
-        return;
+        return true;
       }
 
       if (this.appContext?.verboseDebugging) {
@@ -237,6 +276,59 @@ export class RedisCache {
         );
       }
     }
+    return true;
+  }
+
+  private async setUnlessNewer(
+    key: string,
+    value: string,
+    dateUpdated: number,
+    staleOn: string,
+  ): Promise<boolean> {
+    if (!this.client) {
+      throw new Error("No redis client");
+    }
+    const ttl =
+      this.expiresTTL === "never" ? "" : String(this.expiresTTL / 1000);
+    if (!this.scripting.unavailable) {
+      try {
+        const written = await this.client.eval(
+          SET_UNLESS_NEWER_SCRIPT,
+          1,
+          key,
+          value,
+          isNaN(dateUpdated) ? "" : String(dateUpdated),
+          ttl,
+          staleOn,
+        );
+        return !!written;
+      } catch (e) {
+        if (!/unknown command|NOPERM/i.test(String((e as Error)?.message))) {
+          throw e;
+        }
+        this.scripting.unavailable = true;
+        logger.warn(
+          { err: e },
+          "RedisCache: scripting unavailable, cache writes are not atomic",
+        );
+      }
+    }
+
+    // same compare as the script, without its atomicity. The newer entry's
+    // staleOn is left as is: the key may expire before a SETRANGE, which
+    // would recreate it as a broken value with no expiry.
+    const digits = (await this.client.getrange(key, 0, HEAD_BYTES)).match(
+      DATED_HEAD,
+    )?.[1];
+    if (digits && Number(digits) > dateUpdated) {
+      return false;
+    }
+    if (ttl) {
+      await this.client.set(key, value, "EX", ttl);
+    } else {
+      await this.client.set(key, value);
+    }
+    return true;
   }
 
   private async subscribe() {
@@ -275,6 +367,14 @@ export class RedisCache {
 
             // ignore messages published from this node (shouldn't subscribe to ourselves)
             if (uuid === this.clientUUID) return;
+
+            // a message can arrive after a newer payload was stored
+            const stored = Number(
+              (await this.client?.getrange(key, 0, HEAD_BYTES))?.match(
+                DATED_HEAD,
+              )?.[1],
+            );
+            if (stored > payloadDate(payload)) return;
 
             if (this.appContext?.verboseDebugging) {
               logger.info(

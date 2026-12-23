@@ -152,6 +152,23 @@ function getGroupState(): Promise<GroupState> {
 }
 
 /**
+ * The group state, read again if the change time in Redis moved on. Another
+ * Proxy instance may have sent the beacon before this one's watcher ran.
+ */
+async function getCurrentGroupState(): Promise<GroupState> {
+  const redis = remoteSavedGroupsClients.lookups;
+  const value = getGroupState();
+  if (!redis) return value;
+  const [state, updatedAt] = await Promise.all([
+    value,
+    redis.hget(GROUP_ATTRIBUTES_KEY, UPDATED_AT_FIELD),
+  ]);
+  if (updatedAt === state.updatedAt) return state;
+  if (groupState?.value === value) groupState = null;
+  return getGroupState();
+}
+
+/**
  * Refreshes the group state, then tells streaming remote-eval clients to
  * refetch, so their next fetch gets the new `dateUpdated`.
  */
@@ -226,7 +243,7 @@ export async function prepareRemoteGroups(
 
   let state: GroupState;
   try {
-    state = await withTimeout(getGroupState(), lookupTimeoutMs);
+    state = await withTimeout(getCurrentGroupState(), lookupTimeoutMs);
   } catch (err) {
     // Treated as no group loaded, so every remote rule fails closed.
     logger.warn({ err }, "Could not read remote saved group attributes");
