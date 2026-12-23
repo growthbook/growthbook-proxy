@@ -19,7 +19,6 @@ import { CacheEntry, CacheSettings } from "./index";
 // the date can be read from the first bytes without parsing the payload.
 const HEAD_BYTES = 63;
 const DATED_HEAD = /^\{"dateUpdated":(\d+),"staleOn":"/;
-const staleOnOffset = (digits: string) => 27 + digits.length;
 
 // Writes ARGV[1] unless the stored entry has a newer dateUpdated (ms) than
 // ARGV[2]; then it only moves that entry's staleOn to ARGV[4]. Compare and
@@ -315,12 +314,13 @@ export class RedisCache {
       }
     }
 
-    // same steps as the script, without its atomicity
+    // same compare as the script, without its atomicity. The newer entry's
+    // staleOn is left as is: the key may expire before a SETRANGE, which
+    // would recreate it as a broken value with no expiry.
     const digits = (await this.client.getrange(key, 0, HEAD_BYTES)).match(
       DATED_HEAD,
     )?.[1];
     if (digits && Number(digits) > dateUpdated) {
-      await this.client.setrange(key, staleOnOffset(digits), staleOn);
       return false;
     }
     if (ttl) {
