@@ -51,7 +51,7 @@ export class MongoCache {
     }
     // Driver 7 rejects these options, which have done nothing since driver 4
     const url = (this.connectionUrl ?? "").replace(
-      /(?<=[?&])(useNewUrlParser|useUnifiedTopology)=[^&]*&?/gi,
+      /(?<=\?(.*&)?)(useNewUrlParser|useUnifiedTopology)=[^&]*&?/gi,
       "",
     );
     this.client = new MongoClient(url);

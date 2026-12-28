@@ -6,11 +6,12 @@ jest.mock("../logger", () => ({ __esModule: true, default: {} }));
 
 describe("MongoCache", () => {
   it.each([
-    ["useNewUrlParser=true&useUnifiedTopology=true", ""],
-    ["useNewUrlParser=true&retryWrites=false", "retryWrites=false"],
-    ["tls=true&useunifiedtopology=true&w=1", "tls=true&w=1"],
-    ["authSource=admin", "authSource=admin"],
-  ])("connects with ?%s as ?%s", async (query, expected) => {
+    ["h/db?useNewUrlParser=true&useUnifiedTopology=true", "h/db?"],
+    ["h/db?useNewUrlParser=true&retryWrites=false", "h/db?retryWrites=false"],
+    ["h/db?tls=true&useunifiedtopology=true&w=1", "h/db?tls=true&w=1"],
+    ["h/db?authSource=admin", "h/db?authSource=admin"],
+    ["u:p&useUnifiedTopology=1@h/db?w=1", "u:p&useUnifiedTopology=1@h/db?w=1"],
+  ])("connects to %s as %s", async (url, expected) => {
     const createIndex = jest.fn();
     jest.mocked(MongoClient).mockReturnValue({
       on: jest.fn(),
@@ -19,9 +20,9 @@ describe("MongoCache", () => {
     } as unknown as MongoClient);
 
     await new MongoCache({
-      connectionUrl: `mongodb://h/db?${query}`,
+      connectionUrl: `mongodb://${url}`,
     }).connect();
 
-    expect(MongoClient).toHaveBeenLastCalledWith(`mongodb://h/db?${expected}`);
+    expect(MongoClient).toHaveBeenLastCalledWith(`mongodb://${expected}`);
   });
 });
