@@ -9,6 +9,7 @@ import { featuresCache } from "../../services/cache";
 import logger from "../../services/logger";
 import { eventStreamManager } from "../../services/eventStreamManager";
 import { registrar } from "../../services/registrar";
+import { recordRefresh } from "../../services/refreshMetrics";
 
 const scopedMiddlewares: Record<string, RequestHandler> = {};
 const errorCounts: Record<string, number> = {};
@@ -51,7 +52,9 @@ const interceptor = (proxyTarget: string) =>
             payload: responseJson,
             oldPayload: oldEntry?.payload,
           });
+          recordRefresh("feature_cache", true);
         } catch (e) {
+          recordRefresh("feature_cache", false);
           logger.error({ err: e }, "Unable to parse response");
         }
       }

@@ -3,6 +3,7 @@ import { Context } from "../../types";
 import { CacheEntry, featuresCache } from "../cache";
 import logger from "../logger";
 import { eventStreamManager } from "../eventStreamManager";
+import { recordRefresh } from "../refreshMetrics";
 
 const activeFetches: Record<
   string,
@@ -79,6 +80,7 @@ export async function fetchFeatures({
           });
         }
 
+        recordRefresh("feature_cache", true);
         return { payload, oldEntry };
       } else {
         logger.error({ apiKey, url }, "Unable to parse response");
@@ -86,6 +88,7 @@ export async function fetchFeatures({
       }
     })()
       .catch((e) => {
+        recordRefresh("feature_cache", false);
         logger.error({ err: e }, "Refresh stale cache error");
         return Promise.reject(e);
       })
