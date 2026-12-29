@@ -29,6 +29,11 @@ The GrowthBook Proxy repository is a mono-repo containing the following packages
 
 ### What's new
 
+**Version 2.0.0**
+
+- **Breaking:** the MongoDB cache (`CACHE_ENGINE=mongo`) now needs MongoDB 4.4 or later. Upgrade MongoDB before you update the Proxy. Other cache engines aren't affected
+- Updated the MongoDB driver to 7.9.1, which fixes a security issue with `mongodb+srv://` URLs (CVE-2026-126837)
+
 **Version 1.9.0**
 
 - Added `REMOTE_SAVED_GROUPS_FAIL_ON_LOOKUP_ERROR` (off by default). Turn it on to make remote evaluation return HTTP 500 when a remote saved group lookup fails, instead of treating the user as in no remote groups (see **Remote Saved Groups** below)
