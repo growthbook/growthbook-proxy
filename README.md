@@ -251,6 +251,8 @@ Sentinel mode is only available if `USE_CLUSTER` is `false`
 
 #### MongoDB
 
+Requires MongoDB 4.4 or later.
+
 Mongo-specific options:
 
 - `CACHE_DATABASE_NAME` - Mongo database name (default: `proxy`)
