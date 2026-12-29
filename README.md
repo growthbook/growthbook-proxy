@@ -29,6 +29,12 @@ The GrowthBook Proxy repository is a mono-repo containing the following packages
 
 ### What's new
 
+**Version 1.9.0**
+
+- Added `REMOTE_SAVED_GROUPS_FAIL_ON_LOOKUP_ERROR` (off by default). Turn it on to make remote evaluation return HTTP 500 when a remote saved group lookup fails, instead of treating the user as in no remote groups (see **Remote Saved Groups** below)
+- With Remote Saved Groups on, the Proxy no longer starts if `REMOTE_SAVED_GROUPS_TIMEOUT_MS` is invalid. Use a whole number of milliseconds, such as `1000`, not `1000ms`
+- Security updates
+
 **Version 1.8.1**
 
 - Updated Node.js in the Docker image
