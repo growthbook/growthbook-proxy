@@ -28,6 +28,8 @@ export const IDLE_CHANNEL_TTL_MS = 5 * 60 * 1000;
 
 export class SSEManager {
   private scopedChannels = new Map<string, ScopedChannel>();
+  // dateUpdated of the latest payload published for each key
+  private lastPublished = new Map<string, number>();
 
   private appContext: Context;
   private readonly contentVersions: boolean;
@@ -194,6 +196,16 @@ export class SSEManager {
     }
 
     const version = versionOf(payload);
+    if (version !== undefined) {
+      // publishers can finish out of order: never roll clients back
+      if ((this.lastPublished.get(apiKey) ?? -Infinity) > version) {
+        if (this.appContext?.verboseDebugging) {
+          logger.info({ apiKey, event }, "skipping SSE publish, older payload");
+        }
+        return;
+      }
+      this.lastPublished.set(apiKey, version);
+    }
     if (event === "features-updated") {
       // change payload to a "please refetch" beacon
       payload = "";

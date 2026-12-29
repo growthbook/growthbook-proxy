@@ -66,6 +66,20 @@ describe("SSEManager.removeIdleChannels", () => {
     now.mockRestore();
   });
 
+  it("skips a payload older than the one already published", () => {
+    const manager = newManager();
+    const { req, res } = fakeConnection("key");
+    manager.subscribe(req, res);
+    const v3 = { v: 3, dateUpdated: "2026-12-01T00:03:00.000Z" };
+    const v2 = { v: 2, dateUpdated: "2026-12-01T00:02:00.000Z" };
+    manager.publish({ apiKey: "key", event: "features", payload: v3 });
+    manager.publish({ apiKey: "key", event: "features", payload: v2 });
+
+    const output = (res.write as jest.Mock).mock.calls.join("");
+    expect(output).toContain('"v":3');
+    expect(output).not.toContain('"v":2');
+  });
+
   it("removes channels that were published to but never subscribed", () => {
     const manager = newManager();
     manager.publish({ apiKey: "key", event: "features", payload: { a: 1 } });
