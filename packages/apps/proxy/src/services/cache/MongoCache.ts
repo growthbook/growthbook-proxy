@@ -49,7 +49,12 @@ export class MongoCache {
     if (!this.databaseName || !this.collectionName) {
       throw new Error("No database or collection name");
     }
-    this.client = new MongoClient(this.connectionUrl ?? "");
+    // Driver 7 rejects these options, which have done nothing since driver 4
+    const url = (this.connectionUrl ?? "").replace(
+      /(?<=\?(.*&)?)(useNewUrlParser|useUnifiedTopology)=[^&]*&?/gi,
+      "",
+    );
+    this.client = new MongoClient(url);
     if (this.client) {
       this.client.on("error", (e: Error) => {
         logger.error({ err: e }, "Error connecting to mongo client");
