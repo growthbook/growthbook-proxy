@@ -118,7 +118,8 @@ export class RedisCache {
     }
 
     // if cache miss from MemoryCache, fetch from Redis
-    if (!entry) {
+    const fromMemory = !!entry;
+    if (!fromMemory) {
       const entryRaw = await this.client.get(key);
       if (!entryRaw) {
         return undefined;
@@ -143,7 +144,7 @@ export class RedisCache {
     // With "none" strategy, never eject based on staleness or expiration
     if (this.cacheRefreshStrategy === "none") {
       // refresh MemoryCache
-      if (this.memoryCacheClient) {
+      if (!fromMemory && this.memoryCacheClient) {
         await this.memoryCacheClient.set(key, entry);
       }
       return entry;
@@ -162,7 +163,7 @@ export class RedisCache {
     }
 
     // refresh MemoryCache
-    if (this.memoryCacheClient) {
+    if (!fromMemory && this.memoryCacheClient) {
       await this.memoryCacheClient.set(key, entry);
     }
     return entry;
