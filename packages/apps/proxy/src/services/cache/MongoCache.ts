@@ -90,7 +90,8 @@ export class MongoCache {
     }
 
     // if cache miss from MemoryCache, fetch from Mongo
-    if (!entry) {
+    const fromMemory = !!entry;
+    if (!fromMemory) {
       let doc;
       try {
         doc = await this.collection.findOne({ key });
@@ -128,7 +129,7 @@ export class MongoCache {
     // With "none" strategy, never eject based on staleness or expiration
     if (this.cacheRefreshStrategy === "none") {
       // refresh MemoryCache
-      if (this.memoryCacheClient) {
+      if (!fromMemory && this.memoryCacheClient) {
         await this.memoryCacheClient.set(key, entry);
       }
       return entry;
@@ -147,7 +148,7 @@ export class MongoCache {
     }
 
     // refresh MemoryCache
-    if (this.memoryCacheClient) {
+    if (!fromMemory && this.memoryCacheClient) {
       await this.memoryCacheClient.set(key, entry);
     }
     return entry;
