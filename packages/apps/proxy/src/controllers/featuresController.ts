@@ -274,12 +274,23 @@ function warnIfRemoteSavedGroupsOff(payload: FeatureApiResponse | null) {
 }
 
 const postFeatures = async (req: Request, res: Response) => {
+  let written;
   try {
-    await featuresCache?.set(res.locals.apiKey, req.body);
+    written = await featuresCache?.set(res.locals.apiKey, req.body);
   } catch (e) {
     logger.error({ err: e }, "Unable to update features");
     return res.status(500).json({ message: "Unable to update features" });
   }
+  if (written === false) {
+    logger.warn(
+      { pushed: req.body?.dateUpdated },
+      "Ignored a pushed payload older than the latest one",
+    );
+    return res
+      .status(200)
+      .json({ message: "Ignored: older than the latest payload" });
+  }
+  res.locals.publishFeatures?.();
   return res.status(200).json({ message: "Success" });
 };
 

@@ -744,6 +744,31 @@ describe("RemoteGroupsLoader", () => {
     expect(await redis.hgetall("gb:groups")).toEqual({ grp_1: "1" });
   });
 
+  it("doesn't record a group as empty after its lock could have expired", async () => {
+    await mockApi(
+      [{ id: "grp_1", attributeKey: "id", currentUpload: null }],
+      {},
+    );
+    const { redis, loader } = setup();
+    // The clear reads the pending loads, then no renewal succeeds for 55
+    // seconds, and another loader takes the lock and loads version 1.
+    const start = Date.now();
+    const sscan = redis.sscan.bind(redis);
+    let pendingReads = 0;
+    jest.spyOn(redis, "sscan").mockImplementation(async (key, cursor) => {
+      const result = await sscan(key, cursor);
+      if (key === "gb:group-pending:{grp_1}" && ++pendingReads === 2) {
+        jest.spyOn(Date, "now").mockReturnValue(start + 55 * 1000);
+        redis.strings.set("gb:lock:{grp_1}", "other");
+        await redis.hset("gb:groups", "grp_1", "1");
+      }
+      return result;
+    });
+    await loader.poll();
+    expect(pendingReads).toBe(2);
+    expect(await redis.hgetall("gb:groups")).toEqual({ grp_1: "1" });
+  });
+
   it("moves IDs when the group's attribute changes", async () => {
     const groups: Group[] = [
       { id: "grp_1", attributeKey: "id", currentUpload: { version: 1 } },

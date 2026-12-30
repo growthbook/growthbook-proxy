@@ -1,6 +1,10 @@
 import { CacheRefreshStrategy } from "../../types";
 import { CacheEntry, CacheSettings } from "./index";
 
+// NaN when the payload has no dateUpdated
+export const payloadDate = (payload: unknown) =>
+  Date.parse((payload as { dateUpdated?: string })?.dateUpdated ?? "");
+
 export class MemoryCache {
   private readonly store: Map<string, CacheEntry>;
   private readonly staleTTL: number;
@@ -63,7 +67,20 @@ export class MemoryCache {
     return entry;
   }
 
-  public async set(key: string, payload: unknown) {
+  public async set(key: string, payload: unknown): Promise<boolean> {
+    const current = this.store.get(key);
+    // a late refresh or push must not replace a newer payload
+    if (
+      current &&
+      (this.cacheRefreshStrategy === "none" ||
+        !current.expiresOn ||
+        new Date(current.expiresOn) >= new Date()) &&
+      payloadDate(current.payload) > payloadDate(payload)
+    ) {
+      // still counts as a refresh, so the newer entry isn't refetched at once
+      current.staleOn = new Date(Date.now() + this.staleTTL);
+      return false;
+    }
     this.store.set(key, {
       payload,
       staleOn: new Date(Date.now() + this.staleTTL),
@@ -72,6 +89,7 @@ export class MemoryCache {
           ? undefined
           : new Date(Date.now() + this.expiresTTL),
     });
+    return true;
   }
 
   public async getStatus() {

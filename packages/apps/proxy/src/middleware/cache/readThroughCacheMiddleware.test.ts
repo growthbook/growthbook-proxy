@@ -3,6 +3,8 @@ import http2 from "http2";
 import { AddressInfo } from "net";
 import express from "express";
 import { http2RequestHandler } from "../../http2";
+import { featuresCache } from "../../services/cache";
+import { eventStreamManager } from "../../services/eventStreamManager";
 import readThroughCacheMiddleware from "./readThroughCacheMiddleware";
 
 const store = new Map<string, unknown>();
@@ -53,6 +55,44 @@ test("a conditional cache miss still fills the cache", async () => {
     expect(res.status).toBe(200);
     expect(store.get("sdk-x")).toEqual({ features: {} });
   } finally {
+    upstream.close();
+    proxy.close();
+  }
+});
+
+test("a payload the cache failed to store is not published", async () => {
+  const upstream = http
+    .createServer((req, res) => {
+      res
+        .writeHead(200, { "content-type": "application/json" })
+        .end('{"features":{"g":{}}}');
+    })
+    .listen(0);
+  const app = express();
+  app.get("/api/features/:key", async (req, res, next) => {
+    res.locals.apiKey = req.params.key;
+    const middleware = await readThroughCacheMiddleware({
+      proxyTarget: `http://127.0.0.1:${(upstream.address() as AddressInfo).port}`,
+    });
+    middleware(req, res, next);
+  });
+  const proxy = app.listen(0);
+  jest
+    .spyOn(featuresCache!, "set")
+    .mockRejectedValueOnce(new Error("write rejected"));
+  const publish = jest.spyOn(eventStreamManager!, "publish");
+
+  try {
+    const res = await fetch(
+      `http://127.0.0.1:${(proxy.address() as AddressInfo).port}/api/features/sdk-fail`,
+    );
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ features: { g: {} } });
+    expect(store.has("sdk-fail")).toBe(false);
+    expect(publish).not.toHaveBeenCalled();
+  } finally {
+    publish.mockRestore();
     upstream.close();
     proxy.close();
   }

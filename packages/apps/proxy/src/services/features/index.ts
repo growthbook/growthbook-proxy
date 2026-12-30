@@ -68,7 +68,12 @@ export async function fetchFeatures({
       if (payload) {
         logger.debug("cache STALE, refreshing cache...");
         const oldEntry = await featuresCache.get(apiKey);
-        await featuresCache?.set(apiKey, payload);
+        const written = await featuresCache?.set(apiKey, payload);
+        if (written === false) {
+          // the cache already holds a newer payload
+          const current = await featuresCache.get(apiKey);
+          return { payload: current?.payload ?? payload, oldEntry: current };
+        }
 
         if (ctx.enableEventStream && eventStreamManager) {
           eventStreamManager?.publish({

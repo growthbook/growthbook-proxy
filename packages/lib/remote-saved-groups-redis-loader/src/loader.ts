@@ -789,6 +789,7 @@ export class RemoteGroupsLoader {
     // Once members start going, the recorded set lists some that are gone.
     // If this stops and a new upload loads first, it adds every ID.
     if (loaded?.attributeKey && loaded.version !== EMPTY_VERSION) {
+      assertActive();
       // Indexed, so the group loads again if it comes back with this version.
       if (!(await this.redis.smismember(PENDING_GROUPS_KEY, id))[0]) {
         await this.redis.sadd(PENDING_GROUPS_KEY, id);
@@ -814,12 +815,16 @@ export class RemoteGroupsLoader {
     ];
     // Sets go first, so a clear that stops partway leaves no large keys,
     // and the next poll finishes it from the recorded version.
+    assertActive();
     for (const key of keys) await this.redis.unlink(key);
+    assertActive();
     if (emptyAttributeKey) {
       await this.recordAttribute(id, emptyAttributeKey);
       await this.redis.hset(GROUPS_KEY, id, String(EMPTY_VERSION));
     } else if (loaded || (await this.hasAttribute(id))) {
+      assertActive();
       await this.removeAttribute(id);
+      assertActive();
       await this.redis.hdel(GROUPS_KEY, id);
     }
     // Only once the group no longer lists the removed members as its

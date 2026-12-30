@@ -38,9 +38,21 @@ const interceptor = (proxyTarget: string) =>
           const responseJson = JSON.parse(response);
           const oldEntry = await featuresCache.get(apiKey);
 
-          featuresCache
-            .set(apiKey, responseJson)
-            .catch((e) => logger.error({ err: e }, "Unable to set cache"));
+          let written;
+          try {
+            written = await featuresCache.set(apiKey, responseJson);
+          } catch (e) {
+            // not stored: don't tell SSE clients about it
+            logger.error({ err: e }, "Unable to set cache");
+            return response;
+          }
+          // the cache already holds a newer payload: serve that one
+          if (written === false) {
+            const current = await featuresCache.get(apiKey);
+            return current?.payload !== undefined
+              ? JSON.stringify(current.payload)
+              : response;
+          }
 
           const remoteEvalEnabled =
             !!registrar.getConnection(apiKey)?.remoteEvalEnabled;
