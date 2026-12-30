@@ -28,8 +28,8 @@ export const IDLE_CHANNEL_TTL_MS = 5 * 60 * 1000;
 
 export class SSEManager {
   private scopedChannels = new Map<string, ScopedChannel>();
-  // dateUpdated of the latest payload published for each key
-  private lastPublished = new Map<string, number>();
+  // dateUpdated of the latest payload published for each key, and when
+  private lastPublished = new Map<string, { version: number; at: number }>();
 
   private appContext: Context;
   private readonly contentVersions: boolean;
@@ -53,6 +53,13 @@ export class SSEManager {
       ) {
         channel.close();
         this.scopedChannels.delete(apiKey);
+      }
+    });
+    // Keep a removed key's version for a TTL so a delayed older write is still skipped
+    this.lastPublished.forEach(({ at }, apiKey) => {
+      const expired = now - at >= IDLE_CHANNEL_TTL_MS;
+      if (expired && !this.scopedChannels.has(apiKey)) {
+        this.lastPublished.delete(apiKey);
       }
     });
   }
@@ -198,13 +205,13 @@ export class SSEManager {
     const version = versionOf(payload);
     if (version !== undefined) {
       // publishers can finish out of order: never roll clients back
-      if ((this.lastPublished.get(apiKey) ?? -Infinity) > version) {
+      if ((this.lastPublished.get(apiKey)?.version ?? -Infinity) > version) {
         if (this.appContext?.verboseDebugging) {
           logger.info({ apiKey, event }, "skipping SSE publish, older payload");
         }
         return;
       }
-      this.lastPublished.set(apiKey, version);
+      this.lastPublished.set(apiKey, { version, at: Date.now() });
     }
     if (event === "features-updated") {
       // change payload to a "please refetch" beacon

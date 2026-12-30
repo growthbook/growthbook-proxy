@@ -80,6 +80,35 @@ describe("SSEManager.removeIdleChannels", () => {
     expect(output).not.toContain('"v":2');
   });
 
+  it("forgets a key's published version only after its channel is removed", () => {
+    const now = jest.spyOn(Date, "now").mockReturnValue(1000);
+    const manager = newManager();
+    const v3 = { v: 3, dateUpdated: "2026-12-01T00:03:00.000Z" };
+    const v2 = { v: 2, dateUpdated: "2026-12-01T00:02:00.000Z" };
+    const first = fakeConnection("key");
+    manager.subscribe(first.req, first.res);
+    manager.publish({ apiKey: "key", event: "features", payload: v3 });
+
+    now.mockReturnValue(1000 + IDLE_CHANNEL_TTL_MS * 2);
+    manager.removeIdleChannels();
+    manager.publish({ apiKey: "key", event: "features", payload: v2 });
+    const firstOutput = (first.res.write as jest.Mock).mock.calls.join("");
+    expect(firstOutput).toContain('"v":3');
+    expect(firstOutput).not.toContain('"v":2');
+    first.res.emit("close");
+
+    now.mockReturnValue(1000 + IDLE_CHANNEL_TTL_MS * 3);
+    manager.removeIdleChannels();
+    expect(manager.getSubscriberCounts()).toEqual({});
+    const second = fakeConnection("key");
+    manager.subscribe(second.req, second.res);
+    manager.publish({ apiKey: "key", event: "features", payload: v2 });
+    expect((second.res.write as jest.Mock).mock.calls.join("")).toContain(
+      '"v":2',
+    );
+    now.mockRestore();
+  });
+
   it("removes channels that were published to but never subscribed", () => {
     const manager = newManager();
     manager.publish({ apiKey: "key", event: "features", payload: { a: 1 } });
